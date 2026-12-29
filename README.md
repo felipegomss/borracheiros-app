@@ -26,6 +26,7 @@ Abre `http://localhost:3000/entrar/convite-local-dev`. Sem `DATABASE_URL`, o app
 - **Trocar o convite:** muda `INVITE_CODE` na Vercel e faz um redeploy. O link antigo para de valer e quem já entrou continua dentro.
 - **Sessão:** um token por aparelho num cookie `httpOnly`; o banco guarda só o hash. Página ou action com dados do grupo começa por `currentMember()`.
 - **PWA:** o atalho instalado abre pelo link de convite, porque o app na Tela de Início do iPhone não herda o login do Safari.
+- **Ícone:** só o B do cabeçalho (`npm run icons`). Desenho novo pede `VERSAO` nova no script e no `public/sw.js`. O do iPhone vai embutido na página. Quem já instalou: o Android pergunta se quer o ícone novo; no iPhone, só tirando e pondo de novo.
 - **Sem internet:** `public/sw.js` guarda só arquivos estáticos e a tela de aviso, nunca dados do grupo.
 
 ## Banco

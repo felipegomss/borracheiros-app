@@ -1,13 +1,13 @@
 // Só o necessário para o app abrir sem internet: a tela "sem conexão", os arquivos
 // estáticos (que têm hash no nome) e a compra em andamento, que a própria tela da
 // compra guarda em PAGES. Nada mais do grupo fica em cache.
-const CACHE = "borracheiros-v3";
+const CACHE = "borracheiros-v4";
 const PAGES = "borracheiros-compras";
 const PATIENCE_MS = 6000;
 const OFFLINE = "/offline";
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll([OFFLINE, "/icones/icone-192.png"])).then(() => self.skipWaiting()));
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll([OFFLINE, "/icones/b1-192.png"])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {

@@ -7,6 +7,7 @@ import { ServiceWorker } from "@/components/service-worker";
 import { getDb } from "@/db";
 import { currentMember } from "@/lib/auth";
 import { today } from "@/lib/dates";
+import { ICONE, ICONE_APPLE } from "@/lib/icones";
 import { inviteCode } from "@/lib/invite";
 import { currentPurchase } from "@/lib/shopping";
 
@@ -16,8 +17,8 @@ const metadata: Metadata = {
   robots: { index: false, follow: false },
   appleWebApp: { capable: true, title: "Borracheiros", statusBarStyle: "default" },
   icons: {
-    icon: [{ url: "/icones/favicon-48.png", sizes: "48x48", type: "image/png" }],
-    apple: [{ url: "/icones/apple-touch-icon.png", sizes: "180x180" }],
+    icon: [{ url: `${ICONE}-48.png`, sizes: "48x48", type: "image/png" }],
+    apple: [{ url: ICONE_APPLE, sizes: "180x180" }],
   },
 };
 
