@@ -50,6 +50,13 @@
       "when": 1798559986888,
       "tag": "0006_quem_esta_no_mercado",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798560317860,
+      "tag": "0007_contas_so_crescem",
+      "breakpoints": true
     }
   ]
 }

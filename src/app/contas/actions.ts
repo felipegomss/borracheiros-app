@@ -32,7 +32,7 @@ export async function submitExpense(input: z.input<typeof expense>): Promise<Mon
   const saved = await saveExpense(await getDb(), me.id, fields, id);
   if (!saved.ok) return { error: saved.error };
   revalidatePath("/", "layout");
-  redirect("/contas");
+  redirect(id ? `/contas/gastos/${id}` : "/contas");
 }
 
 export async function deleteExpense(id: string): Promise<void> {

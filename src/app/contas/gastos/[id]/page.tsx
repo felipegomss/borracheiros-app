@@ -1,42 +1,56 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { redirect } from "next/navigation";
-import { z } from "zod";
-import { GastoForm } from "@/components/gasto-form";
+import { ContaAberta } from "@/components/conta-aberta";
+import { Mudanca, names } from "@/components/mudanca";
+import { Acoes, Tela } from "@/components/tela";
+import { Valor } from "@/components/valor";
 import { getDb } from "@/db";
+import { getAudit } from "@/lib/audit";
 import { requireMember } from "@/lib/auth";
-import { clock, shortDate, today } from "@/lib/dates";
+import { shortDate } from "@/lib/dates";
 import { listMembers } from "@/lib/members";
-import { getExpense } from "@/lib/money";
-import { formatReais } from "@/lib/split";
 
-export const metadata: Metadata = { title: "Mudar gasto" };
+export const metadata: Metadata = { title: "Gasto" };
 
 export default async function ExpensePage({ params }: { params: Promise<{ id: string }> }) {
   const me = await requireMember();
   const { id } = await params;
   const db = await getDb();
-  const [expense, people] = await Promise.all([z.uuid().safeParse(id).success ? getExpense(db, id) : null, listMembers(db)]);
-  if (!expense) redirect("/contas/gastos");
-  const { description, cents, paidBy, day, split, turn, shares, history } = expense;
+  const [entries, people] = await Promise.all([getAudit(db), listMembers(db)]);
+  const entry = entries.find((e) => e.id === id);
+  if (entry?.current.kind !== "gasto") redirect("/contas/gastos");
+  const who = names(people, me.id);
+  const { current: version, events, status, number } = entry;
+  const gone = status === "apagado";
 
   return (
-    <GastoForm
-      people={people.map(({ id, name }) => ({ id, name })).sort((a, b) => Number(b.id === me.id) - Number(a.id === me.id))}
-      me={me.id}
-      initial={{ id, description, cents, paidBy, day, split, turn, shares }}
+    <Tela
+      section="contas"
+      band={
+        <Acoes>
+          <Link href="/contas/gastos" className="botao botao-vazado">Gastos</Link>
+          {!gone && <Link href={`/contas/gastos/${id}/mudar`} className="botao botao-cal flex-1">Mudar gasto</Link>}
+        </Acoes>
+      }
     >
-      {history.length > 0 && (
-        <section className="px-5 pt-4">
-          <h2 className="font-bold">Mudanças</h2>
-          <ul className="text-tinta-suave">
-            {history.map((h) => (
-              <li key={h.id} className="py-1">
-                {h.name} mudou em {shortDate(today(h.createdAt))}, {clock(h.createdAt)}. Antes: {h.before.description}, {formatReais(h.before.cents)}, dividido por {h.before.shares.length}.
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-    </GastoForm>
+      <header className="px-5 pt-3 pb-4">
+        <h1 className="letreiro text-[2rem] break-words uppercase">{version.description}</h1>
+        <Valor cents={version.cents} className={`mt-3 text-[4rem] ${gone ? "text-tinta-suave line-through" : "text-secao"}`} />
+        <p className="mt-3 text-lg font-semibold first-letter:uppercase">{who(version.paidBy)} pagou, dia {shortDate(version.day)}.</p>
+        {gone && <p className="mt-1 font-bold text-alerta">Apagado. Não entra mais na conta.</p>}
+      </header>
+      <section className="px-5">
+        <h2 className="pb-2 font-bold">Quanto coube a cada um</h2>
+        <ContaAberta version={version} who={who} />
+      </section>
+      <section className="px-5 pt-6">
+        <h2 className="pb-2 font-bold">O que aconteceu com ele</h2>
+        <ul className="divide-y divide-linha border-y border-linha">
+          {events.toReversed().map((event) => <li key={event.key}><Mudanca event={event} who={who} /></li>)}
+        </ul>
+        <p className="pt-3 text-sm text-tinta-suave">Registro {number} na planilha.</p>
+      </section>
+    </Tela>
   );
 }

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { PlusIcon } from "lucide-react";
+import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { Desfazer, JaPaguei } from "@/components/acerto";
 import { Atualizar } from "@/components/atualizar";
 import { Acoes, Certo, Tela } from "@/components/tela";
@@ -89,6 +89,15 @@ export default async function MoneyPage() {
             ))}
           </ul>
         </section>
+      )}
+      {(expenses.length > 0 || payments.length > 0) && (
+        <nav aria-label="Conferir as contas" className="mx-5 mt-7 divide-y divide-linha border-y border-linha">
+          {[["/contas/extrato", "Extrato de cada um"], ["/contas/historico", "Histórico e planilha"]].map(([href, label]) => (
+            <Link key={href} href={href!} className="flex min-h-13 items-center justify-between font-semibold">
+              {label} <ChevronRightIcon aria-hidden="true" className="size-5 text-secao" />
+            </Link>
+          ))}
+        </nav>
       )}
     </Tela>
   );

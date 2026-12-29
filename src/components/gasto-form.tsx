@@ -18,11 +18,11 @@ export type GastoInicial = {
   shares: Share[];
 };
 
-type Props = { people: { id: string; name: string }[]; me: string; initial: GastoInicial; children?: React.ReactNode };
+type Props = { people: { id: string; name: string }[]; me: string; initial: GastoInicial };
 
 const plain = (cents: number) => formatReais(cents).replace("R$ ", "");
 
-export function GastoForm({ people, me, initial, children }: Props) {
+export function GastoForm({ people, me, initial }: Props) {
   const [amount, setAmount] = useState(initial.cents ? plain(initial.cents) : "");
   const [description, setDescription] = useState(initial.description);
   const [paidBy, setPaidBy] = useState(initial.paidBy);
@@ -80,7 +80,7 @@ export function GastoForm({ people, me, initial, children }: Props) {
       nav={false}
       band={
         <Acoes>
-          <Link href={initial.id ? "/contas/gastos" : "/contas"} className="botao botao-vazado">Voltar</Link>
+          <Link href={initial.id ? `/contas/gastos/${initial.id}` : "/contas"} className="botao botao-vazado">Voltar</Link>
           <button type="button" onClick={save} disabled={!ready || pending} className="botao botao-cal flex-1">
             {pending ? "Salvando…" : initial.id ? "Salvar" : "Lançar"}
           </button>
@@ -174,7 +174,6 @@ export function GastoForm({ people, me, initial, children }: Props) {
         <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} className="h-12 rounded-md border border-borda bg-white px-3" />
       </label>
       <p role="alert" className="px-5 pt-2 font-bold text-alerta empty:hidden">{error}</p>
-      {children}
       {initial.id && (
         <div className="px-5 pt-3">
           {sure ? (

@@ -1,5 +1,5 @@
 import {
-  bigint, boolean, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+  bigint, bigserial, boolean, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -187,11 +187,17 @@ export const payments = pgTable("payments", {
   deletedAt: at("deleted_at"),
 });
 
-/** Como era antes de cada mudança num gasto ou pagamento. */
+/**
+ * Como era antes de cada mudança num gasto ou pagamento. Só cresce: o banco recusa
+ * mudar ou apagar uma linha daqui, e também apagar de vez um gasto ou pagamento
+ * (migration 0007). Com `created_by` e `created_at` deles, dá pra refazer tudo (lib/audit.ts).
+ */
 export const moneyChanges = pgTable(
   "money_changes",
   {
     id: id(),
+    /** Ordem em que aconteceram. */
+    seq: bigserial("seq", { mode: "number" }).notNull(),
     entityId: uuid("entity_id").notNull(),
     action: text("action", { enum: ["edit", "delete"] }).notNull(),
     before: jsonb("before").notNull(),
