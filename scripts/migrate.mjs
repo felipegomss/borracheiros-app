@@ -23,20 +23,18 @@ if (!url) {
 }
 
 /**
- * Dados do grupo que não podem ficar no código, vindos de uma variável de ambiente.
- * Cada `lote` entra uma vez só: o que o grupo mudar ou apagar depois não volta.
+ * Conteúdo do grupo (lista, programação, cardápio, tarefas), que não pode ficar no
+ * código e não se edita pelo app. Vem da variável DADOS_INICIAIS, que só o dono do
+ * projeto muda: { "lote": "nome-único", "sql": ["insert ...", "update ..."] }.
+ * Cada lote roda uma vez só, inteiro ou nada.
  */
-async function load({ lote, items = [], events = [], meals = [], tasks = [] }) {
+async function load({ lote, sql }) {
   await client.begin(async (tx) => {
     const [fresh] = await tx`insert into loads (id) values (${lote}) on conflict do nothing returning id`;
     if (!fresh) return;
-    // O drizzle desliga a conversão de Date deste cliente, por isso o texto.
-    const at = (i) => new Date(Date.now() + i).toISOString();
-    for (const [i, name] of items.entries()) await tx`insert into items (name, created_at) values (${name}, ${at(i)}) on conflict do nothing`;
-    for (const [i, e] of events.entries()) await tx`insert into events (day, title, created_at) values (${e.day}, ${e.title}, ${at(i)})`;
-    for (const [i, dish] of meals.entries()) await tx`insert into meals (dish, created_at) values (${dish}, ${at(i)})`;
-    for (const [i, title] of tasks.entries()) await tx`insert into tasks (title, created_at) values (${title}, ${at(i)})`;
-    console.log(`[migrate] lote ${lote}: ${items.length} itens, ${events.length} na programação, ${meals.length} pratos, ${tasks.length} tarefas.`);
+    const changed = [];
+    for (const statement of sql) changed.push((await tx.unsafe(statement)).count);
+    console.log(`[migrate] lote ${lote}: linhas mudadas por comando: ${changed.join(", ")}.`);
   });
 }
 

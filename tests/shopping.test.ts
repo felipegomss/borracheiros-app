@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
+import { items } from "@/db/schema";
 import {
-  addItem, addItems, archiveItem, closePurchase, currentPurchase, editItem, getSnapshot, listItems, listPurchases, openPurchase, reopenPurchase, saveOps,
+  closePurchase, currentPurchase, getSnapshot, listItems, listPurchases, openPurchase, reopenPurchase, saveOps,
 } from "@/lib/shopping";
 import { applyOps, enqueue, missingAmount, type Op, stillMissing } from "@/lib/shopping-ops";
 import { join } from "./helpers";
@@ -16,11 +18,7 @@ let agua: string;
 let gelo: string;
 const DAY = "2026-12-30";
 
-async function add(name: string, quantity: number, unit: string) {
-  const r = await addItem(db, caio, { name, quantity, unit });
-  if (!r.ok) throw new Error(r.error);
-  return r.value;
-}
+const add = async (name: string, quantity: number, unit: string) => (await db.insert(items).values({ name, quantity, unit }).returning())[0]!.id;
 const seen = async (purchase: string, who: string, item: string) => (await getSnapshot(db, purchase, who))!.items.find((i) => i.id === item)!;
 const pick = (itemId: string, quantity: number | null): Op => ({ kind: "mark", itemId, status: "picked", quantity });
 const skip = (itemId: string): Op => ({ kind: "mark", itemId, status: "skipped", quantity: 1 });
@@ -33,25 +31,9 @@ beforeEach(async () => {
   gelo = await add("Gelo", 1.5, "kg");
 });
 
-describe("lista base", () => {
-  it("não repete item, nem mudando maiúscula, mas aceita de novo depois de tirar", async () => {
-    expect((await addItem(db, duda, { name: "ÁGUA", quantity: 1, unit: "un" })).ok).toBe(false);
-    expect((await editItem(db, gelo, { name: "água", quantity: 1, unit: "un" })).ok).toBe(false);
-    expect((await editItem(db, agua, { name: "água", quantity: 6, unit: "garrafa" })).ok).toBe(true);
-    await archiveItem(db, agua);
-    expect((await addItem(db, duda, { name: "Água", quantity: 2, unit: "garrafa" })).ok).toBe(true);
-  });
-});
-
 describe("itens sem quantidade", () => {
-  it("várias linhas de uma vez entram na ordem, pulando o que já está na lista", async () => {
-    expect(await addItems(db, caio, ["Arroz", "gelo", "Feijão"])).toBe(2);
-    expect((await listItems(db)).map((i) => i.name)).toEqual(["Água", "Gelo", "Arroz", "Feijão"]);
-    expect(await addItems(db, caio, ["Arroz"])).toBe(0);
-  });
-
   it("ficam resolvidos quando alguém pega, e dá pra dizer quanto depois", async () => {
-    await addItems(db, caio, ["Arroz", "Pão"]);
+    await db.insert(items).values([{ name: "Arroz" }, { name: "Pão" }]);
     const arroz = (await listItems(db)).find((i) => i.name === "Arroz")!;
     expect(arroz.missing).toBeNull();
     const id = await openPurchase(db, caio, DAY);
@@ -169,8 +151,7 @@ describe("compra", () => {
     await saveOps(db, id, caio, [pick(agua, 5)]);
     await saveOps(db, id, duda, [pick(agua, 1)]);
     await closePurchase(db, id, caio);
-    await editItem(db, agua, { name: "Água com gás", quantity: 3, unit: "caixa" });
-    await archiveItem(db, agua);
+    await db.update(items).set({ name: "Água com gás", quantity: 3, unit: "caixa", archivedAt: new Date() }).where(eq(items.id, agua));
     expect((await listPurchases(db))[0]!.picked[0]).toMatchObject({ name: "Água", quantity: 5, unit: "garrafa", who: "Caio" });
     await reopenPurchase(db, id);
     const after = (await getSnapshot(db, id, caio))!.items.filter((i) => i.id === agua);

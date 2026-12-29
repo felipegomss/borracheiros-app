@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
 import { addDays, clock, isDay, longDate, pickDay, shortTime, today, tripDays, until, weekday } from "@/lib/dates";
-import { listEvents, listMeals, listTasks, markTask, removeTask, saveEvent, saveMeal, saveTask, takeTask } from "@/lib/plans";
+import { events, meals, taskMembers, tasks } from "@/db/schema";
+import { listEvents, listMeals, listTasks } from "@/lib/plans";
 import { parseQuantity, quantityLabel } from "@/lib/units";
 import { join } from "./helpers";
 
@@ -51,38 +52,18 @@ describe("programação, cardápio e tarefas", () => {
   });
 
   it("programação sai em ordem, com o que não tem hora primeiro", async () => {
-    for (const [time, title] of [["20:30", "Jantar"], [null, "Levar protetor"], ["09:00", "Café"]] as const) {
-      await saveEvent(db, ids[0]!, { day: DAY, time, title, note: null });
-    }
-    const list = await listEvents(db);
-    expect(list.map((e) => e.title)).toEqual(["Levar protetor", "Café", "Jantar"]);
-    await saveEvent(db, ids[1]!, { day: "2026-12-31", time: "10:00", title: "Café", note: "tarde" }, list[1]!.id);
-    expect((await listEvents(db)).at(-1)).toMatchObject({ day: "2026-12-31", note: "tarde" });
+    await db.insert(events).values([["20:30", "Jantar"], [null, "Levar protetor"], ["09:00", "Café"]].map(([time, title]) => ({ day: DAY, time, title: title! })));
+    expect((await listEvents(db)).map((e) => e.title)).toEqual(["Levar protetor", "Café", "Jantar"]);
   });
 
-  it("cardápio fica na ordem em que os pratos entraram", async () => {
-    for (const dish of ["Risoto", "Cuscuz"]) await saveMeal(db, ids[0]!, { dish, note: null });
-    const [first] = await listMeals(db);
-    await saveMeal(db, ids[1]!, { dish: "Risoto de limão", note: "sem queijo" }, first!.id);
-    expect((await listMeals(db)).map((m) => m.dish)).toEqual(["Risoto de limão", "Cuscuz"]);
+  it("cardápio sai na ordem em que os pratos entraram", async () => {
+    for (const dish of ["Risoto", "Cuscuz"]) await db.insert(meals).values({ dish });
+    expect((await listMeals(db)).map((m) => m.dish)).toEqual(["Risoto", "Cuscuz"]);
   });
 
-  it("tarefa pode ter várias pessoas, troca de dono e desmarca", async () => {
-    await saveTask(db, ids[0]!, { title: "Gelo", memberIds: [...ids, "00000000-0000-4000-8000-000000000000"] });
-    const [task] = await listTasks(db);
-    expect(task!.people.map((p) => p.name)).toEqual(["Ana", "Beto"]);
-    await saveTask(db, ids[0]!, { title: "Gelo", memberIds: [ids[1]!] }, task!.id);
-    await markTask(db, ids[0]!, task!.id, true);
-    expect((await listTasks(db))[0]).toMatchObject({ done: true, people: [{ name: "Beto" }] });
-    await markTask(db, ids[0]!, task!.id, false);
-    expect((await listTasks(db))[0]!.done).toBe(false);
-    await removeTask(db, task!.id);
-    await saveTask(db, ids[0]!, { title: "Louça", memberIds: [] });
-    const [free] = await listTasks(db);
-    expect(free!.people).toEqual([]);
-    await Promise.all(ids.map((who) => takeTask(db, who, free!.id)));
-    expect((await listTasks(db))[0]!.people).toHaveLength(1);
-    await removeTask(db, free!.id);
-    expect(await listTasks(db)).toEqual([]);
+  it("tarefa pode ter várias pessoas, ou nenhuma", async () => {
+    const made = await db.insert(tasks).values([{ title: "Gelo" }, { title: "Louça" }]).returning();
+    await db.insert(taskMembers).values(ids.map((memberId) => ({ taskId: made[0]!.id, memberId })));
+    expect((await listTasks(db)).map((t) => [t.title, t.people.map((p) => p.name)])).toEqual([["Gelo", ["Ana", "Beto"]], ["Louça", []]]);
   });
 });

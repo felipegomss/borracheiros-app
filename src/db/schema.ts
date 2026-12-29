@@ -127,8 +127,6 @@ export const tasks = pgTable("tasks", {
   title: text("title").notNull(),
   createdBy: createdBy(),
   createdAt: createdAt(),
-  doneAt: at("done_at"),
-  doneBy: uuid("done_by").references(() => members.id),
 });
 
 export const taskMembers = pgTable(

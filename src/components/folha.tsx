@@ -11,16 +11,13 @@ type Props = {
   /** Conteúdo do botão que abre. */
   trigger: React.ReactNode;
   triggerClass: string;
-  triggerLabel?: string;
   action: FormAction;
   submit: string;
-  /** Texto do botão de apagar; sem ele, não dá pra apagar. */
-  remove?: string;
   children: React.ReactNode;
 };
 
 /** Folha que sobe do pé da tela com um formulário. Fecha sozinha quando salva. */
-export function Folha({ title, trigger, triggerClass, triggerLabel, ...form }: Props) {
+export function Folha({ title, trigger, triggerClass, ...form }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -30,7 +27,7 @@ export function Folha({ title, trigger, triggerClass, triggerLabel, ...form }: P
 
   return (
     <>
-      <button type="button" className={triggerClass} aria-label={triggerLabel} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+      <button type="button" className={triggerClass} aria-haspopup="dialog" onClick={() => setOpen(true)}>
         {trigger}
       </button>
       {open && (
@@ -56,8 +53,7 @@ export function Folha({ title, trigger, triggerClass, triggerLabel, ...form }: P
   );
 }
 
-function Conteudo({ action, submit, remove, children, done }: Pick<Props, "action" | "submit" | "remove" | "children"> & { done: () => void }) {
-  const [sure, setSure] = useState(false);
+function Conteudo({ action, submit, children, done }: Pick<Props, "action" | "submit" | "children"> & { done: () => void }) {
   const [state, run, pending] = useActionState<FormState, FormData>(async (prev, form) => {
     try {
       const result = await action(prev, form);
@@ -76,23 +72,13 @@ function Conteudo({ action, submit, remove, children, done }: Pick<Props, "actio
       onSubmit={(e) => {
         // Enviar por aqui, e não pelo action do form, mantém o que foi digitado quando dá erro.
         e.preventDefault();
-        const data = new FormData(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter);
+        const data = new FormData(e.currentTarget);
         startTransition(() => run(data));
       }}
     >
       {children}
       <p role="alert" className="font-semibold text-alerta empty:hidden">{state && !state.ok ? state.error : ""}</p>
       <button disabled={pending} className="botao botao-secao w-full">{pending ? "Salvando…" : submit}</button>
-      {remove &&
-        (sure ? (
-          <button name="apagar" value="1" formNoValidate disabled={pending} className="botao w-full border-2 border-alerta text-alerta">
-            Apagar mesmo
-          </button>
-        ) : (
-          <button type="button" onClick={() => setSure(true)} className="min-h-11 w-full font-semibold text-tinta-suave underline underline-offset-4">
-            {remove}
-          </button>
-        ))}
     </form>
   );
 }

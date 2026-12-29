@@ -1,117 +1,49 @@
 import type { Metadata } from "next";
-import { PlusIcon } from "lucide-react";
-import { submitTask, toggleTask, volunteer } from "@/app/plan-actions";
 import { Atualizar } from "@/components/atualizar";
-import { Campo } from "@/components/campos";
-import { Folha } from "@/components/folha";
-import { Acoes, Certo, Tela } from "@/components/tela";
+import { Tela } from "@/components/tela";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { listMembers } from "@/lib/members";
-import { firstName, names } from "@/lib/nomes";
-import { listTasks, type Task } from "@/lib/plans";
+import { names } from "@/lib/nomes";
+import { listTasks } from "@/lib/plans";
 
 export const metadata: Metadata = { title: "Tarefas" };
 
-type Person = { id: string; name: string };
-
-function TaskFields({ task, people }: { task?: Task; people: Person[] }) {
-  return (
-    <>
-      {task && <input type="hidden" name="id" value={task.id} />}
-      <Campo label="O que precisa fazer" name="titulo" required maxLength={80} autoComplete="off" autoFocus={!task} defaultValue={task?.title} />
-      <fieldset>
-        <legend className="font-semibold">Quem faz</legend>
-        <div className="mt-1.5 flex flex-wrap gap-2">
-          {people.map((p) => (
-            <label key={p.id} className="flex min-h-12 items-center rounded-md border border-borda bg-white px-4 font-semibold has-checked:border-secao has-checked:bg-secao has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-2">
-              <input type="checkbox" name="quem" value={p.id} defaultChecked={task?.people.some((q) => q.id === p.id)} className="sr-only" />
-              {firstName(p.name)}
-            </label>
-          ))}
-        </div>
-      </fieldset>
-    </>
-  );
-}
-
+/** Quadro só de olhar: quem faz o quê. As suas vêm primeiro, com a passada de pincel. */
 export default async function TasksPage() {
   const me = await requireMember();
-  const db = await getDb();
-  const [tasks, people] = await Promise.all([listTasks(db), listMembers(db)]);
-  const mine = (t: Task) => t.people.some((p) => p.id === me.id);
-  const list = [...tasks].sort((a, b) => Number(mine(b)) - Number(mine(a)));
-  const done = list.filter((t) => t.done);
-  const todo = list.filter((t) => !t.done && t.people.length > 0);
-  const free = list.filter((t) => !t.done && t.people.length === 0);
-  /** Quem mais faz, além de mim. */
-  const others = (t: Task) => names(t.people.filter((p) => p.id !== me.id).map((p) => p.name));
-
-  const row = (task: Task, box: React.ReactNode) => (
-    <li key={task.id} className="flex">
-      <form action={toggleTask} className="flex">
-        <input type="hidden" name="id" value={task.id} />
-        <button name="feita" value={task.done ? "0" : "1"} aria-label={task.done ? `Desmarcar ${task.title}` : `Feito: ${task.title}`} className="flex min-h-14.5 w-15 items-center justify-center pl-2">
-          {box}
-        </button>
-      </form>
-      <Folha
-        title="Mudar tarefa"
-        action={submitTask}
-        submit="Salvar"
-        remove="Apagar tarefa"
-        triggerClass="flex min-h-14.5 min-w-0 flex-1 items-center gap-3 pr-5 pl-1 text-left"
-        trigger={
-          <>
-            <span className="min-w-0 flex-1 py-3 text-xl leading-snug font-semibold break-words">
-              <span className={mine(task) && !task.done ? "pincelada font-bold" : ""}>{task.title}</span>
-              {others(task) && <span className="mt-0.5 block text-base font-medium">{mine(task) ? `com ${others(task)}` : others(task)}</span>}
-            </span>
-            {mine(task) && <span className="shrink-0 rounded-xs bg-etiqueta px-2 py-1.5 leading-none font-bold text-tinta">você</span>}
-          </>
-        }
-      >
-        <TaskFields task={task} people={people} />
-      </Folha>
-      {!task.done && task.people.length === 0 && (
-        <form action={volunteer} className="flex items-center pr-5">
-          <input type="hidden" name="id" value={task.id} />
-          <button aria-label={`Eu faço: ${task.title}`} className="min-h-12 rounded-md bg-secao px-4 font-bold text-white active:translate-y-px">Eu faço</button>
-        </form>
-      )}
-    </li>
-  );
+  const all = (await listTasks(await getDb())).map((task) => ({
+    ...task,
+    mine: task.people.some((p) => p.id === me.id),
+    others: names(task.people.filter((p) => p.id !== me.id).map((p) => p.name)),
+  }));
+  const taken = all.filter((t) => t.people.length > 0).sort((a, b) => Number(b.mine) - Number(a.mine));
+  const free = all.filter((t) => t.people.length === 0);
 
   return (
-    <Tela
-      section="tarefas"
-      band={
-        <>
-          {done.length > 0 && (
-            <section aria-label="Feito" className="max-h-[36dvh] overflow-y-auto pt-4">
-              <h2 className="letreiro px-5 text-[1.375rem] tracking-wide">FEITO</h2>
-              <ul>{done.map((t) => row(t, <Certo />))}</ul>
-            </section>
-          )}
-          <Acoes>
-            <Folha title="Nova tarefa" action={submitTask} submit="Criar tarefa" triggerClass="botao botao-cal flex-1" trigger={<><PlusIcon aria-hidden="true" className="size-5" />Tarefa</>}>
-              <TaskFields people={people} />
-            </Folha>
-          </Acoes>
-        </>
-      }
-    >
-      <Atualizar />
+    <Tela section="tarefas">
+      <Atualizar seconds={60} />
       <h1 className="letreiro px-5 pt-5 pb-4 text-[2.875rem] text-secao">TAREFAS</h1>
-      {todo.length + free.length === 0 && <p className="border-t border-linha px-5 py-4 text-lg">{done.length ? "Tudo feito por aqui." : "Nenhuma tarefa ainda. Põe a primeira e escolhe quem faz."}</p>}
-      <ul className="divide-y divide-linha border-t border-linha empty:hidden">
-        {todo.map((t) => row(t, <span className="size-7 rounded-sm border-2 border-borda bg-white" />))}
+      {all.length === 0 && <p className="px-5 text-lg">Nenhuma tarefa ainda.</p>}
+      <ul className="mx-5 divide-y divide-linha border-y border-linha empty:hidden">
+        {taken.map((task) => (
+          <li key={task.id} className="flex items-center gap-3 py-3.5">
+            <span className="min-w-0 flex-1">
+              <span className="block text-[1.375rem] leading-snug font-semibold break-words">
+                <span className={task.mine ? "pincelada font-bold" : ""}>{task.title}</span>
+              </span>
+              {task.others && <span className="mt-1 block text-lg">{task.mine ? `com ${task.others}` : task.others}</span>}
+            </span>
+            {task.mine && <span className="shrink-0 rounded-xs bg-secao px-2.5 py-2 leading-none font-bold text-white">você</span>}
+          </li>
+        ))}
       </ul>
       {free.length > 0 && (
-        <section>
-          <h2 className="letreiro px-5 pt-7 pb-3 text-[1.625rem] text-secao">À DISPOSIÇÃO</h2>
-          <ul className="divide-y divide-linha border-y border-linha">
-            {free.map((t) => row(t, <span className="size-7 rounded-sm border-2 border-borda bg-white" />))}
+        <section className="na-tinta mt-7 border-y-6 border-etiqueta bg-secao px-5 pt-4.5 pb-3 text-white">
+          <h2 className="font-semibold">À disposição, quem quiser faz</h2>
+          <ul className="mt-1.5">
+            {free.map((task) => (
+              <li key={task.id} className="letreiro border-white/35 py-3 text-[2.125rem] break-words uppercase not-first:border-t-2">{task.title}</li>
+            ))}
           </ul>
         </section>
       )}

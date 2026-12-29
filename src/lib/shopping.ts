@@ -3,7 +3,6 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db";
 import { items, members, purchaseItems, purchases } from "@/db/schema";
 import type { Day } from "./dates";
-import type { Result } from "./members";
 import { missingAmount, type Op, type Snapshot } from "./shopping-ops";
 
 export type ListItem = {
@@ -15,10 +14,6 @@ export type ListItem = {
   missing: number | null;
   taken: { name: string; quantity: number | null; day: Day }[];
 };
-
-export type ItemInput = { name: string; quantity: number | null; unit: string | null };
-
-const DUPLICATE = "Esse item já está na lista.";
 
 function pickedRows(db: Db, except?: string) {
   return db
@@ -41,33 +36,6 @@ export async function listItems(db: Db): Promise<ListItem[]> {
     const taken = picked.filter((p) => p.itemId === id).map(({ name, quantity, day }) => ({ name, quantity, day }));
     return { id, name, unit, quantity, missing: missingAmount(quantity, taken), taken };
   });
-}
-
-export async function addItem(db: Db, memberId: string, input: ItemInput): Promise<Result<string>> {
-  const [row] = await db.insert(items).values({ ...input, createdBy: memberId }).onConflictDoNothing().returning();
-  return row ? { ok: true, value: row.id } : { ok: false, error: DUPLICATE };
-}
-
-/** Várias linhas de uma vez, na ordem em que foram escritas. Pula o que já está na lista e devolve quantos entraram. */
-export async function addItems(db: Db, memberId: string, names: string[]): Promise<number> {
-  const now = Date.now();
-  const rows = names.map((name, i) => ({ name, quantity: null, unit: null, createdBy: memberId, createdAt: new Date(now + i) }));
-  return (await db.insert(items).values(rows).onConflictDoNothing().returning({ id: items.id })).length;
-}
-
-export async function editItem(db: Db, id: string, input: ItemInput): Promise<Result<string>> {
-  const [same] = await db
-    .select({ id: items.id })
-    .from(items)
-    .where(and(sql`lower(${items.name}) = lower(${input.name})`, isNull(items.archivedAt), ne(items.id, id)))
-    .limit(1);
-  if (same) return { ok: false, error: DUPLICATE };
-  const [row] = await db.update(items).set(input).where(and(eq(items.id, id), isNull(items.archivedAt))).returning();
-  return row ? { ok: true, value: row.id } : { ok: false, error: "Esse item não está mais na lista." };
-}
-
-export async function archiveItem(db: Db, id: string): Promise<void> {
-  await db.update(items).set({ archivedAt: new Date() }).where(and(eq(items.id, id), isNull(items.archivedAt)));
 }
 
 const openToday = (db: Db, day: Day) =>

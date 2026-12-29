@@ -17,6 +17,7 @@ Abre `http://localhost:3000/entrar/convite-local-dev`. Sem `DATABASE_URL`, o app
 
 - **Entrada:** lista fechada de pessoas. Pelo link `/entrar/<INVITE_CODE>` cada um escolhe o próprio nome e cria a senha; nome que já tem senha só entra com ela. Sem o link, dá pra entrar com nome e senha em qualquer aparelho.
 - **Quem está no grupo:** vem da variável `GRUPO` na Vercel, aplicada a cada deploy (formato em `src/db/grupo.mjs`). O repo é público, então nome de ninguém entra aqui.
+- **Lista, programação, cardápio e tarefas:** só de olhar no app. Mudança entra em lotes pela variável `DADOS_INICIAIS` e um redeploy (formato em `scripts/migrate.mjs`). No app se mexe na compra e nas contas.
 - **Esqueceu a senha:** quem é admin zera em **Grupo**, ou usa `esqueceu` na variável `GRUPO`. A pessoa cria outra pelo convite; gastos e compras não mudam.
 - **Prévia:** usa outro banco (`previa`) no mesmo Neon, com `GRUPO` e `INVITE_CODE` próprios.
 - **Trocar o convite:** muda `INVITE_CODE` na Vercel e faz um redeploy. O link antigo para de valer e quem já entrou continua dentro.

@@ -1,5 +1,5 @@
 {
-  "id": "e026942e-fe6d-4d62-ab64-59cefd728e3b",
+  "id": "645b0369-93f5-4ec1-a331-8b2d4f0f9d4c",
   "prevId": "114d459d-0ca5-4111-8525-e17a3ff83a6e",
   "version": "7",
   "dialect": "postgresql",
@@ -1094,18 +1094,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "done_at": {
-          "name": "done_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "done_by": {
-          "name": "done_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
@@ -1116,19 +1104,6 @@
           "tableTo": "members",
           "columnsFrom": [
             "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "tasks_done_by_members_id_fk": {
-          "name": "tasks_done_by_members_id_fk",
-          "tableFrom": "tasks",
-          "tableTo": "members",
-          "columnsFrom": [
-            "done_by"
           ],
           "columnsTo": [
             "id"

@@ -1,34 +1,17 @@
 import Link from "next/link";
-import { PlusIcon, ShoppingBasketIcon, UsersIcon } from "lucide-react";
-import { submitEvent } from "@/app/plan-actions";
+import { ShoppingBasketIcon, UsersIcon } from "lucide-react";
 import { Atualizar } from "@/components/atualizar";
-import { Campo } from "@/components/campos";
 import { LoginForm } from "@/components/enter-form";
-import { Folha } from "@/components/folha";
 import { Placa } from "@/components/placa";
 import { Regua } from "@/components/regua";
-import { Acoes, Certo, Etiqueta, Tela } from "@/components/tela";
+import { Certo, Etiqueta, Tela } from "@/components/tela";
 import { getDb } from "@/db";
 import { currentMember } from "@/lib/auth";
-import { clock, dayNumber, daysBetween, longDate, pickDay, shortTime, today, tripDays, until, weekday, type Day } from "@/lib/dates";
+import { clock, dayNumber, daysBetween, longDate, pickDay, shortTime, today, tripDays, until, weekday } from "@/lib/dates";
 import { listEvents } from "@/lib/plans";
 import { listItems } from "@/lib/shopping";
 
 type Event = Awaited<ReturnType<typeof listEvents>>[number];
-
-function EventFields({ event, day }: { event?: Event; day: Day }) {
-  return (
-    <>
-      {event && <input type="hidden" name="id" value={event.id} />}
-      <Campo label="O quê" name="titulo" required maxLength={60} autoComplete="off" autoFocus={!event} defaultValue={event?.title} />
-      <div className="flex gap-3">
-        <Campo label="Dia" name="dia" type="date" required defaultValue={event?.day ?? day} />
-        <Campo label="Hora" name="hora" type="time" defaultValue={event?.time ?? ""} />
-      </div>
-      <Campo label="Detalhe" hint="(se precisar)" name="nota" maxLength={120} autoComplete="off" defaultValue={event?.note ?? ""} />
-    </>
-  );
-}
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ dia?: string | string[] }> }) {
   if (!(await currentMember())) {
@@ -62,23 +45,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const when = next ? `A seguir, ${until(next.time!, time)}` : distance === 0 ? `Hoje, ${longDate(day)}` : distance === 1 ? `Amanhã, ${longDate(day)}` : longDate(day);
 
   return (
-    <Tela
-      section="hoje"
-      band={
-        <Acoes>
-          <Folha
-            title="Pôr na programação"
-            action={submitEvent}
-            submit="Pôr na programação"
-            triggerClass="botao botao-cal flex-1"
-            trigger={<><PlusIcon aria-hidden="true" className="size-5" />Programação</>}
-          >
-            <EventFields day={day} />
-          </Folha>
-          <Link href="/grupo" className="botao botao-vazado"><UsersIcon aria-hidden="true" className="size-5" />Grupo</Link>
-        </Acoes>
-      }
-    >
+    <Tela section="hoje">
       <Atualizar seconds={60} />
       <h1 className="sr-only">Programação</h1>
       <Regua days={days} day={day} path="/" />
@@ -87,27 +54,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         {big.length === 0 && <p className="letreiro mt-2.5 text-[2.75rem]">{plan.length ? "TEM HORA MARCADA" : "DIA LIVRE"}</p>}
         <ul className="mt-1">
           {big.map((event) => (
-            <li key={event.id}>
-              <Folha
-                title="Mudar programação"
-                action={submitEvent}
-                submit="Salvar"
-                remove="Tirar da programação"
-                triggerClass="block min-h-11 w-full py-1 text-left"
-                trigger={
-                  <>
-                    <span className={`letreiro block break-words uppercase ${big.length === 1 && event.title.length <= 12 ? "text-[3.5rem]" : big.length <= 3 && event.title.length <= 16 ? "text-[2.625rem]" : "text-[2rem]"}`}>{event.title}</span>
-                    {(event.time || event.note) && (
-                      <span className="mt-2 flex items-center gap-3.5">
-                        {event.time && <span className="letreiro rounded-xs bg-etiqueta px-3 pt-2 pb-2.5 text-[2.25rem] text-tinta">{shortTime(event.time)}</span>}
-                        {event.note && <span className="text-lg leading-snug font-semibold">{event.note}</span>}
-                      </span>
-                    )}
-                  </>
-                }
-              >
-                <EventFields event={event} day={day} />
-              </Folha>
+            <li key={event.id} className="py-1">
+              <span className={`letreiro block break-words uppercase ${big.length === 1 && event.title.length <= 12 ? "text-[3.5rem]" : big.length <= 3 && event.title.length <= 16 ? "text-[2.625rem]" : "text-[2rem]"}`}>{event.title}</span>
+              {(event.time || event.note) && (
+                <span className="mt-2 flex items-center gap-3.5">
+                  {event.time && <span className="letreiro rounded-xs bg-etiqueta px-3 pt-2 pb-2.5 text-[2.25rem] text-tinta">{shortTime(event.time)}</span>}
+                  {event.note && <span className="text-lg leading-snug font-semibold">{event.note}</span>}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -122,31 +76,18 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         {rest.map((event) => {
           const done = past(event);
           return (
-            <li key={event.id}>
-              <Folha
-                title="Mudar programação"
-                action={submitEvent}
-                submit="Salvar"
-                remove="Tirar da programação"
-                triggerClass="flex min-h-16 w-full items-center gap-3.5 px-5 text-left active:bg-linha/40"
-                trigger={
-                  <>
-                    {done ? (
-                      <span className="flex w-16.5 shrink-0 justify-center"><Certo className="text-secao" /></span>
-                    ) : event.time ? (
-                      <Etiqueta>{shortTime(event.time)}</Etiqueta>
-                    ) : (
-                      <span className="flex w-16.5 shrink-0 justify-center"><span className="size-3.5 rounded-xs bg-etiqueta" /></span>
-                    )}
-                    <span className="min-w-0 flex-1 py-1.5">
-                      <span className={`block text-lg leading-tight font-semibold break-words ${done ? "text-tinta-suave" : ""}`}>{event.title}</span>
-                      {event.note && <span className="block text-[0.9375rem] text-tinta-suave">{event.note}</span>}
-                    </span>
-                  </>
-                }
-              >
-                <EventFields event={event} day={day} />
-              </Folha>
+            <li key={event.id} className="flex min-h-16 items-center gap-3.5 px-5">
+              {done ? (
+                <span className="flex w-16.5 shrink-0 justify-center"><Certo className="text-secao" /></span>
+              ) : event.time ? (
+                <Etiqueta>{shortTime(event.time)}</Etiqueta>
+              ) : (
+                <span className="flex w-16.5 shrink-0 justify-center"><span className="size-3.5 rounded-xs bg-etiqueta" /></span>
+              )}
+              <span className="min-w-0 flex-1 py-1.5">
+                <span className={`block text-lg leading-tight font-semibold break-words ${done ? "text-tinta-suave" : ""}`}>{event.title}</span>
+                {event.note && <span className="block text-[0.9375rem] text-tinta-suave">{event.note}</span>}
+              </span>
             </li>
           );
         })}
@@ -166,6 +107,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </ul>
         </section>
       )}
+      <Link href="/grupo" className="mx-5 mt-5 flex min-h-12 w-fit items-center gap-2 font-bold text-secao">
+        <UsersIcon aria-hidden="true" className="size-5" />Grupo
+      </Link>
     </Tela>
   );
 }
