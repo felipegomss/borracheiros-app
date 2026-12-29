@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { PlusIcon } from "lucide-react";
 import { Atualizar } from "@/components/atualizar";
+import { list } from "@/components/conta-aberta";
 import { Acoes, Tela } from "@/components/tela";
 import { Valor } from "@/components/valor";
 import { getDb } from "@/db";
@@ -19,7 +20,7 @@ export default async function ExpensesPage() {
   const [{ expenses }, people] = await Promise.all([getMoney(db), listMembers(db)]);
   const who = (id: string) => (id === me.id ? "você" : (people.find((p) => p.id === id)?.name ?? "alguém"));
   const total = expenses.reduce((sum, e) => sum + e.cents, 0);
-  const between = (e: ExpenseRecord) => (e.shares.length === people.length ? "pra todo mundo" : `pra ${e.shares.map((s) => who(s.memberId)).join(", ")}`);
+  const between = (e: ExpenseRecord) => (e.shares.length === people.length ? "pra todo mundo" : `pra ${list(e.shares.map((s) => who(s.memberId)))}`);
 
   return (
     <Tela

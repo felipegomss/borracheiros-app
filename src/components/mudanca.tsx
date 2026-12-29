@@ -1,3 +1,4 @@
+import { Seta } from "./tela";
 import type { AuditEvent, Version } from "@/lib/audit";
 import { clock, shortDate, today } from "@/lib/dates";
 import { formatReais } from "@/lib/split";
@@ -32,7 +33,7 @@ export function Mudanca({ event, who, open = false }: { event: AuditEvent; who: 
   const after = new Map(event.after ? fields(event.after, who) : []);
   const rows = [...new Set([...after.keys(), ...before.keys()])].filter((key) => event.action !== "mudou" || before.get(key) !== after.get(key));
   return (
-    <details open={open}>
+    <details open={open} className="group">
       <summary className="block py-3">
         <span className="flex items-baseline justify-between gap-4">
           <span className="min-w-0 text-lg leading-tight font-semibold break-words first-letter:uppercase">
@@ -40,7 +41,9 @@ export function Mudanca({ event, who, open = false }: { event: AuditEvent; who: 
           </span>
           <span className="shrink-0 font-semibold tabular-nums">{formatReais(version.cents)}</span>
         </span>
-        <span className="mt-0.5 block text-[0.9375rem] text-tinta-suave">{shortDate(today(event.at))}, {clock(event.at)}</span>
+        <span className="mt-0.5 flex items-center justify-between gap-4 text-[0.9375rem] text-tinta-suave">
+          <span>{shortDate(today(event.at))}, {clock(event.at)}</span><Seta />
+        </span>
       </summary>
       {rows.length === 0 ? <p className="pb-3">Salvou sem mudar nada.</p> : (
         <dl className="pb-3">

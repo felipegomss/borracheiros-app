@@ -18,7 +18,7 @@ const signed = (cents: number) => (cents > 0 ? `+ ${formatReais(cents)}` : cents
 
 function Linha({ line: { entry, paid, owes, balance }, who }: { line: StatementLine; who: (id: string) => string }) {
   const v = entry.current;
-  const how = v.kind === "transferencia" ? "" : [paid && `pagou ${formatReais(paid)}`, owes ? `parte de ${formatReais(owes)}` : "não dividiu"].filter(Boolean).join(", ");
+  const how = v.kind === "transferencia" ? "" : [paid && `pagou ${formatReais(paid)}`, !owes ? "não dividiu" : paid ? `parte de ${formatReais(owes)}` : `parte dos ${formatReais(v.cents)}`].filter(Boolean).join(", ");
   const body = (
     <>
       <span className="flex items-baseline justify-between gap-4">
@@ -54,7 +54,7 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
       }
     >
       <Atualizar />
-      <nav aria-label="Pessoas" className="overflow-x-auto pt-2">
+      <nav aria-label="Pessoas" className="overflow-x-auto pt-2 [scrollbar-width:none]">
         <ul className="flex gap-1 px-4">
           {[me, ...people.filter((p) => p.id !== me.id)].map((p) => (
             <li key={p.id} className="shrink-0">
@@ -69,7 +69,7 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
         <h1 className="letreiro text-[2rem] break-words uppercase">
           {mine ? "Você" : person.name} {balance > 0 ? "tem a receber" : balance < 0 ? "deve" : "tá quite"}
         </h1>
-        {balance !== 0 && <Valor cents={Math.abs(balance)} className="mt-3 text-[4rem] text-secao" />}
+        {balance !== 0 && <Valor cents={Math.abs(balance)} fit={4} className="mt-3 text-secao" />}
       </header>
       {lines.length === 0 ? <p className="px-5 text-lg">Nenhum gasto ou transferência até agora.</p> : (
         <ul className="mx-5 divide-y divide-linha border-y border-linha">

@@ -8,7 +8,7 @@ export default function OfflinePage() {
     <>
       <Placa>Sem internet por aqui.</Placa>
       <main className="mx-auto max-w-lg px-5 py-8">
-        <p>Quando o sinal voltar, abre o app de novo.</p>
+        <p>Quando o sinal voltar, tenta de novo.</p>
         <CompraGuardada />
       </main>
     </>

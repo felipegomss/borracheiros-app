@@ -1,7 +1,7 @@
 // Avisos das contas e o necessário para o app abrir sem internet: a tela "sem conexão", os arquivos
 // estáticos (que têm hash no nome) e a compra em andamento, que a própria tela da
 // compra guarda em PAGES. Nada mais do grupo fica em cache.
-const CACHE = "borracheiros-v4";
+const CACHE = "borracheiros-v5";
 const PAGES = "borracheiros-compras";
 const PATIENCE_MS = 6000;
 const OFFLINE = "/offline";

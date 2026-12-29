@@ -10,8 +10,9 @@ import { firstName, names } from "@/lib/nomes";
 import { pickedWhen, stillMissing, totalTaken, type Snapshot, type SnapshotItem } from "@/lib/shopping-ops";
 import { amountLabel, parseQuantity, quantityLabel, round, stepFor, unitLabel, type Unit } from "@/lib/units";
 import { Campo, CampoQuantidade } from "./campos";
+import { Enviar } from "./enviar";
 import { Folha, type FormState } from "./folha";
-import { Acoes, Certo, Etiqueta, Tela } from "./tela";
+import { Acoes, Certo, Etiqueta, Seta, Tela } from "./tela";
 import { useCompra } from "./use-compra";
 
 /** Repetição do dedo no mesmo lugar: a lista sobe depois do toque e o segundo pegaria o item de baixo. */
@@ -130,7 +131,7 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
           <Acoes>
             <form action={continuePurchase}>
               <input type="hidden" name="id" value={purchase.id} />
-              <button className="botao botao-vazado">Reabrir</button>
+              <Enviar busy="Reabrindo…" className="botao botao-vazado">Reabrir</Enviar>
             </form>
             <Link href="/compras" className="botao botao-cal flex-1">Ver o que veio</Link>
           </Acoes>
@@ -310,8 +311,8 @@ function Falta({ missing, unit, wide }: { missing: number | null; unit: string |
 function Dobra({ title, count, children }: { title: string; count: number; children: React.ReactNode }) {
   if (count === 0) return null;
   return (
-    <details className="mx-5 mt-4 border-t border-linha">
-      <summary className="flex min-h-12 items-center font-bold">{title}<span className="ml-2 text-tinta-suave">{count}</span></summary>
+    <details className="group mx-5 mt-4 border-t border-linha">
+      <summary className="flex min-h-12 items-center font-bold">{title}<span className="mr-auto ml-2 text-tinta-suave">{count}</span><Seta /></summary>
       <ul>{children}</ul>
     </details>
   );

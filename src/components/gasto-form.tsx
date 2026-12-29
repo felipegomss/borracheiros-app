@@ -20,6 +20,9 @@ export type GastoInicial = {
 
 type Props = { people: { id: string; name: string }[]; me: string; initial: GastoInicial };
 
+/** Largura do valor digitado, em "em": o número encolhe em vez de sumir pela direita. */
+const amountWidth = (text: string) => ([...(text.length < 6 ? "000,00" : text)].reduce((sum, c) => sum + (/\d/.test(c) ? 0.58 : 0.32), 0.6)).toFixed(2);
+
 const plain = (cents: number) => formatReais(cents).replace("R$ ", "");
 
 export function GastoForm({ people, me, initial }: Props) {
@@ -45,6 +48,13 @@ export function GastoForm({ people, me, initial }: Props) {
   const left = cents ? missingCents(cents, custom) : 0;
   const blank = typed.filter((t) => t.text === "");
   const ready = Boolean(cents) && inside.length > 0 && description.trim() !== "" && (split === "equal" || (left === 0 && !unreadable));
+
+  /** O que falta pra poder lançar, só depois que a pessoa já pôs o valor. */
+  const hint = !cents || ready ? ""
+    : description.trim() === "" ? "Falta escrever o que foi."
+    : inside.length === 0 ? "Marca quem divide."
+    : left > 0 ? `Faltam ${formatReais(left)} na divisão.`
+    : left < 0 ? `A divisão passou ${formatReais(-left)}.` : "Confere as partes de cada um.";
 
   const toggle = (id: string) =>
     setChosen((old) => {
@@ -79,18 +89,23 @@ export function GastoForm({ people, me, initial }: Props) {
       section="contas"
       nav={false}
       band={
-        <Acoes>
-          <Link href={initial.id ? `/contas/gastos/${initial.id}` : "/contas"} className="botao botao-vazado">Voltar</Link>
-          <button type="button" onClick={save} disabled={!ready || pending} className="botao botao-cal flex-1">
-            {pending ? "Salvando…" : initial.id ? "Salvar" : "Lançar"}
-          </button>
-        </Acoes>
+        <>
+          {/* No pé, junto do botão: é onde a pessoa está olhando quando ele não aceita o toque. */}
+          <p role="alert" className="px-5 pt-3 font-semibold empty:hidden">{error}</p>
+          <p role="status" className="px-5 pt-3 font-semibold empty:hidden">{!error && hint}</p>
+          <Acoes>
+            <Link href={initial.id ? `/contas/gastos/${initial.id}` : "/contas"} className="botao botao-vazado">Voltar</Link>
+            <button type="button" onClick={save} disabled={!ready || pending} className="botao botao-cal flex-1">
+              {pending ? "Salvando…" : initial.id ? "Salvar" : "Lançar"}
+            </button>
+          </Acoes>
+        </>
       }
     >
       <h1 className="sr-only">{initial.id ? "Mudar gasto" : "Lançar gasto"}</h1>
       <label className="block px-5 pt-4">
         Quanto foi
-        <span className="letreiro mt-1 flex items-start text-[5.5rem] text-secao">
+        <span className="letreiro mt-1 flex items-start text-secao" style={{ fontSize: `min(5.5rem, calc((100vw - 2.5rem) / ${amountWidth(amount)}))` }}>
           <span aria-hidden="true" className="mt-[0.42em] mr-[0.25em] text-[0.3em]">R$</span>
           <input
             value={amount}
@@ -101,13 +116,13 @@ export function GastoForm({ people, me, initial }: Props) {
             maxLength={12}
             placeholder="0,00"
             aria-invalid={amount !== "" && cents === null}
-            className={`letreiro w-full min-w-0 border-b-3 border-linha bg-transparent pb-1 placeholder:text-linha focus:border-secao focus:outline-none ${amount.length > 6 ? "text-[0.62em]" : ""}`}
+            className="letreiro w-full min-w-0 border-b-3 border-linha bg-transparent pb-1 placeholder:text-linha focus:border-secao focus:outline-none"
           />
         </span>
       </label>
       {amount !== "" && cents === null && <p className="px-5 pt-1 font-semibold text-alerta">Escreve o valor assim: 342,50</p>}
 
-      <div className="grid grid-cols-2 gap-2.5 px-5 pt-4">
+      <div className="space-y-2.5 px-5 pt-4">
         <Caixa label="O quê"><input value={description} onChange={(e) => setDescription(e.target.value)} maxLength={60} autoComplete="off" placeholder="Mercado" className="w-full bg-transparent text-lg font-bold placeholder:font-medium placeholder:text-borda focus:outline-none" /></Caixa>
         <Caixa label="Quem pagou">
           <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} className="-ml-1 w-full bg-transparent text-lg font-bold focus:outline-none">
@@ -173,11 +188,13 @@ export function GastoForm({ people, me, initial }: Props) {
         <span className="font-semibold">Dia</span>
         <input type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} className="h-12 rounded-md border border-borda bg-white px-3" />
       </label>
-      <p role="alert" className="px-5 pt-2 font-bold text-alerta empty:hidden">{error}</p>
       {initial.id && (
         <div className="px-5 pt-3">
           {sure ? (
-            <button type="button" disabled={pending} onClick={() => start(() => deleteExpense(initial.id!))} className="botao w-full border-2 border-alerta text-alerta">Apagar mesmo</button>
+            <div className="flex gap-2.5">
+              <button type="button" disabled={pending} onClick={() => setSure(false)} className="botao border-2 border-secao text-secao">Não</button>
+              <button type="button" disabled={pending} onClick={() => start(() => deleteExpense(initial.id!))} className="botao flex-1 bg-alerta text-white">{pending ? "Apagando…" : "Apagar mesmo"}</button>
+            </div>
           ) : (
             <button type="button" onClick={() => setSure(true)} className="min-h-11 font-semibold text-tinta-suave underline underline-offset-4">Apagar gasto</button>
           )}

@@ -5,7 +5,7 @@
   --color-tinta: #15181f;
   --color-tinta-suave: #4a5160;
   --color-linha: #c9cec9;
-  --color-borda: #7c8490;
+  --color-borda: #6b7380;
   --color-rodape: #141414;
   --color-etiqueta: #ffd21f;
   --color-alerta: #c4121a;
@@ -51,6 +51,9 @@
   button:disabled {
     cursor: default;
   }
+  summary::-webkit-details-marker {
+    display: none;
+  }
 }
 
 @layer components {
@@ -58,7 +61,7 @@
     @apply font-letreiro leading-none font-normal;
   }
   .botao {
-    @apply flex min-h-14 items-center justify-center gap-2.5 rounded-md px-4.5 text-[1.0625rem] leading-none font-bold active:translate-y-px disabled:opacity-60;
+    @apply flex min-h-14 items-center justify-center gap-2.5 rounded-md px-[clamp(0.75rem,4vw,1.125rem)] text-center text-[1.0625rem] leading-[1.1] font-bold active:translate-y-px disabled:opacity-60;
   }
   .botao-cal {
     @apply bg-cal text-secao;

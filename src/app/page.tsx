@@ -21,9 +21,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     return (
       <>
         <Placa>O app da viagem.</Placa>
-        <main className="mx-auto max-w-lg space-y-6 px-5 py-8 text-lg">
+        <main className="mx-auto max-w-lg space-y-6 px-5 pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
           <LoginForm />
-          <p className="text-base text-tinta-suave">Primeira vez aqui? Abre o link de convite que mandaram no grupo e cria a sua senha.</p>
+          <p className="text-tinta-suave">Primeira vez aqui? Abre o link de convite que mandaram no grupo e cria a sua senha.</p>
         </main>
       </>
     );
@@ -70,7 +70,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             </li>
           ))}
         </ul>
-        {day >= now && (
+        {/* Só no dia de hoje, e só pra quem não está no mercado: esse já tem o "Voltar pra compra" no pé. */}
+        {day === now && !open?.mine && (
           <Link href="/lista" className="botao mt-3.5 bg-lista text-white">
             <ShoppingBasketIcon aria-hidden="true" className="size-5" />
             {open && missing ? `Compra aberta, ${missing === 1 ? "falta 1" : `faltam ${missing}`}` : "Abrir a lista"}

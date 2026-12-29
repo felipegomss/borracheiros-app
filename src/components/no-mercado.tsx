@@ -9,6 +9,7 @@ import { leavePurchase } from "@/lib/fila";
 import { shortName } from "@/lib/nomes";
 import { useAqui } from "./aqui";
 import { Atualizar } from "./atualizar";
+import { Enviar } from "./enviar";
 
 /** Com que nome a pessoa está no app. Abre o perfil. */
 export function Perfil() {
@@ -47,8 +48,8 @@ export function Parada({ id }: { id: string }) {
     <div className="px-5 py-3">
       <p className="font-semibold">Essa compra tá parada faz horas. Quer fechar?</p>
       <div className="mt-2 flex gap-2.5">
-        <form action={goShopping}><button className="min-h-12 rounded-md border-2 border-white px-4 font-bold">Continuar</button></form>
-        <form action={finishPurchase.bind(null, id)} className="flex-1"><button className="min-h-12 w-full rounded-md bg-cal px-4 font-bold text-lista">Fechar compra</button></form>
+        <form action={goShopping}><Enviar busy="Abrindo…" className="min-h-12 rounded-md border-2 border-white px-4 font-bold">Continuar</Enviar></form>
+        <form action={finishPurchase.bind(null, id)} className="flex-1"><Enviar busy="Fechando…" className="min-h-12 w-full rounded-md bg-cal px-4 font-bold text-lista">Fechar compra</Enviar></form>
       </div>
     </div>
   );

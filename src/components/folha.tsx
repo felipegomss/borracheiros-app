@@ -22,7 +22,24 @@ export function Folha({ title, trigger, triggerClass, ...form }: Props) {
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
-    if (open) dialog.current?.showModal();
+    const sheet = dialog.current;
+    if (!open || !sheet) return;
+    sheet.showModal();
+    // No iPhone o teclado cobre o pé da tela sem avisar o layout: a folha sobe o que ele esconde.
+    const view = window.visualViewport;
+    if (!view) return;
+    const fit = () => {
+      const covered = view.scale > 1.01 ? 0 : Math.max(0, window.innerHeight - view.height - view.offsetTop);
+      sheet.style.bottom = covered ? `${covered}px` : "";
+      sheet.style.maxHeight = covered ? `${view.height * 0.96}px` : "";
+    };
+    fit();
+    view.addEventListener("resize", fit);
+    view.addEventListener("scroll", fit);
+    return () => {
+      view.removeEventListener("resize", fit);
+      view.removeEventListener("scroll", fit);
+    };
   }, [open]);
 
   return (

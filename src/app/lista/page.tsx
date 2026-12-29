@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ChevronRightIcon } from "lucide-react";
 import { Atualizar } from "@/components/atualizar";
 import { Parada, SairDaCompra } from "@/components/no-mercado";
+import { Enviar } from "@/components/enviar";
 import { Acoes, Certo, Etiqueta, Tela } from "@/components/tela";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
@@ -67,7 +68,7 @@ export default async function ListPage() {
             )}
             <Acoes>
               <form action={goShopping} className="flex flex-1">
-                <button className="botao botao-cal flex-1">{!open ? "Vou ao mercado" : open.mine ? "Voltar pra compra" : "Entrar na compra"}</button>
+                <Enviar busy="Abrindo…" className="botao botao-cal flex-1">{!open ? "Vou ao mercado" : open.mine ? "Voltar pra compra" : "Entrar na compra"}</Enviar>
               </form>
             </Acoes>
           </>
@@ -79,7 +80,7 @@ export default async function ListPage() {
         <div>
           <h1 className="letreiro text-[2.875rem] text-secao">LISTA</h1>
           <p className="mt-1.5">
-            {items.length === 0 ? "O que o grupo precisa comprar." : missing.length === 0 ? "Tudo pego hoje." : done.length === 0 ? `${items.length} itens.` : `Faltam ${missing.length} de ${items.length} hoje.`}
+            {items.length === 0 ? "O que o grupo precisa comprar." : missing.length === 0 ? "Tudo pego hoje." : done.length === 0 ? `${items.length} ${items.length === 1 ? "item" : "itens"}.` : `Faltam ${missing.length} de ${items.length} hoje.`}
           </p>
         </div>
         <Link href="/compras" className="-mr-1 flex min-h-11 items-center gap-0.5 font-bold text-secao">

@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { Aba } from "./aba";
 import { Perfil, VoltarPraCompra } from "./no-mercado";
 import { Pendentes } from "./pendentes";
-import { CalendarDaysIcon, CircleDollarSignIcon, ListChecksIcon, ShoppingBasketIcon, UtensilsIcon } from "lucide-react";
+import { CalendarDaysIcon, ChevronDownIcon, CircleDollarSignIcon, ListChecksIcon, ShoppingBasketIcon, UtensilsIcon } from "lucide-react";
 
 const SECTIONS = [
   { key: "hoje", href: "/", name: "Hoje", icon: CalendarDaysIcon, tile: "bg-[#7c43c6]" },
@@ -15,6 +16,8 @@ export type Section = (typeof SECTIONS)[number]["key"];
 
 type Props = {
   section: Section;
+  /** Falso nas telas que não são de nenhuma seção, como o perfil: a cor fica, nenhuma aba acende. */
+  tab?: boolean;
   children: React.ReactNode;
   /** O que fica na faixa pintada do pé da parede: ações e o que já foi resolvido. */
   band?: React.ReactNode;
@@ -22,7 +25,7 @@ type Props = {
 };
 
 /** Parede branca, faixa pintada na cor da seção e rodapé escuro com as cinco seções. */
-export function Tela({ section, children, band, nav = true }: Props) {
+export function Tela({ section, children, band, nav = true, tab = true }: Props) {
   return (
     <div data-secao={section} className="flex min-h-dvh flex-col">
       <div className="mx-auto w-full max-w-lg flex-1 pt-[env(safe-area-inset-top)] pb-6">
@@ -30,7 +33,7 @@ export function Tela({ section, children, band, nav = true }: Props) {
           <Link href="/" aria-label="Borracheiros, ir pra Hoje" className="letreiro flex min-h-11 shrink-0 items-center text-[1.375rem]">BORRACHEIROS</Link>
           <Perfil />
         </div>
-        {children}
+        <main>{children}</main>
       </div>
       <footer className="na-tinta sticky bottom-0 z-10 text-white">
         {nav && <Pendentes />}
@@ -41,13 +44,13 @@ export function Tela({ section, children, band, nav = true }: Props) {
             <div className={`mx-auto max-w-lg ${nav ? "" : "pb-[env(safe-area-inset-bottom)]"}`}>{band}</div>
           </div>
         )}
-        {nav && <Nav active={section} />}
+        {nav && <Nav active={tab ? section : null} />}
       </footer>
     </div>
   );
 }
 
-function Nav({ active }: { active: Section }) {
+function Nav({ active }: { active: Section | null }) {
   return (
     <nav aria-label="Seções" className="bg-rodape pb-[env(safe-area-inset-bottom)]">
       <ul className="mx-auto flex max-w-lg px-1.5 py-2">
@@ -55,17 +58,8 @@ function Nav({ active }: { active: Section }) {
           const on = key === active;
           return (
             <li key={key} className="min-w-0 flex-1">
-              <Link
-                href={href}
-                aria-current={on ? "page" : undefined}
-                className={`flex min-h-14 flex-col items-center justify-center gap-1.5 text-sm leading-none ${on ? "font-bold text-etiqueta" : ""}`}
-              >
-                <span
-                  className={`flex h-7.5 w-11 items-center justify-center rounded-sm text-white ${tile} ${on ? "ring-2 ring-etiqueta ring-offset-2 ring-offset-rodape" : ""}`}
-                >
-                  <Icon aria-hidden="true" className="size-5" />
-                </span>
-                {name}
+              <Link href={href} aria-current={on ? "page" : undefined}>
+                <Aba on={on} tile={tile} name={name}><Icon aria-hidden="true" className="size-5" /></Aba>
               </Link>
             </li>
           );
@@ -88,6 +82,9 @@ export function Etiqueta({ children, unit }: { children: React.ReactNode; unit?:
     </span>
   );
 }
+
+/** Seta das linhas que abrem ali mesmo. Vira quando o <details> de classe "group" está aberto. */
+export const Seta = () => <ChevronDownIcon aria-hidden="true" className="size-5 shrink-0 text-secao group-open:rotate-180" />;
 
 /** Risco de tinta amarela do que já foi resolvido. */
 export function Certo({ className = "text-etiqueta" }: { className?: string }) {

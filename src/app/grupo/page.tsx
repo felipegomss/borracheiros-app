@@ -14,10 +14,10 @@ export default async function GroupPage() {
   const people = await listMembers(await getDb());
   const code = inviteCode();
   return (
-    <Tela section="hoje">
+    <Tela section="hoje" tab={false}>
       <header className="flex items-end justify-between px-5 pt-5 pb-3 text-secao">
         <h1 className="letreiro text-[2.875rem]">GRUPO</h1>
-        <p className="letreiro text-[2rem]">{people.length}</p>
+        <p className="letreiro pb-0.5 text-2xl">{people.length} PESSOAS</p>
       </header>
       <ul className="mx-5 divide-y divide-linha border-y border-linha">
         {people.map((p) => (

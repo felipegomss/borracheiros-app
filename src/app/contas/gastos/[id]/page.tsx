@@ -36,7 +36,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
     >
       <header className="px-5 pt-3 pb-4">
         <h1 className="letreiro text-[2rem] break-words uppercase">{version.description}</h1>
-        <Valor cents={version.cents} className={`mt-3 text-[4rem] ${gone ? "text-tinta-suave line-through" : "text-secao"}`} />
+        <Valor cents={version.cents} fit={4} className={`mt-3 ${gone ? "text-tinta-suave line-through" : "text-secao"}`} />
         <p className="mt-3 text-lg font-semibold first-letter:uppercase">{who(version.paidBy)} pagou, dia {shortDate(version.day)}.</p>
         {gone && <p className="mt-1 font-bold text-alerta">Apagado. Não entra mais na conta.</p>}
       </header>

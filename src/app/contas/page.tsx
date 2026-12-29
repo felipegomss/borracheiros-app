@@ -67,7 +67,7 @@ export default async function MoneyPage() {
           return (
             <li key={`${t.from}${t.to}`} className="px-5 pt-5 pb-5">
               <Title className="letreiro text-[2rem] break-words uppercase">{paying ? `Você paga pra ${name(t.to)}` : `${name(t.from)} te paga`}</Title>
-              <Valor cents={t.cents} className={`mt-3.5 text-secao ${i === 0 && t.cents < 1_000_000 ? "text-[6.25rem]" : "text-[4rem]"}`} />
+              <Valor cents={t.cents} fit={i === 0 ? 6.25 : 4} className="mt-3.5 text-secao" />
               <JaPaguei
                 transfer={t}
                 label={paying ? "Já paguei" : "Já recebi"}
@@ -84,8 +84,8 @@ export default async function MoneyPage() {
           </h2>
           <ul>
             {others.map((t) => (
-              <li key={`${t.from}${t.to}`} className="flex min-h-15 items-center justify-between gap-3 border-t border-linha">
-                <span className="min-w-0 text-lg font-semibold break-words">{name(t.from)} paga {name(t.to)}</span>
+              <li key={`${t.from}${t.to}`} className="flex min-h-15 items-center justify-between gap-3 border-t border-linha py-2">
+                <span className="min-w-0 text-lg leading-tight font-semibold break-words">{name(t.from)} paga {name(t.to)}</span>
                 <span className="shrink-0 rounded-xs bg-etiqueta px-2.5 py-2"><Valor cents={t.cents} className="text-[1.625rem]" /></span>
               </li>
             ))}

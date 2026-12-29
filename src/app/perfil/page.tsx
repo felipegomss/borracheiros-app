@@ -15,7 +15,7 @@ export default async function ProfilePage() {
   const me = await requireMember();
   const key = await publicKey(await getDb());
   return (
-    <Tela section="hoje">
+    <Tela section="hoje" tab={false}>
       <header className="px-5 pt-3 pb-5">
         <p className="font-semibold">Você entrou como</p>
         <h1 className="letreiro mt-2 text-[2.875rem] break-words text-secao uppercase">{me.name}</h1>

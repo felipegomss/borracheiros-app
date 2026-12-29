@@ -23,7 +23,7 @@ export default async function EnterPage({ params }: Props) {
     return (
       <>
         <Placa>Esse convite foi trocado.</Placa>
-        <main className="mx-auto max-w-lg space-y-6 px-5 py-8">
+        <main className="mx-auto max-w-lg space-y-6 px-5 pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
           <p>Já tem senha? Entra por aqui. Se ainda não criou a sua, pede o link novo no grupo.</p>
           <LoginForm />
         </main>
