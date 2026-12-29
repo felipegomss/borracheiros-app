@@ -217,7 +217,7 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
       <header className="flex items-end justify-between gap-4 px-5 pb-2">
         <div className="min-w-0">
           <h1 className="letreiro text-[3.75rem] text-secao">{shortDate(purchase.day)}</h1>
-          <p className="mt-1 font-semibold">{purchase.others.length ? `Você, ${names(purchase.others)}` : "Quem entrar marca aqui junto com você."}</p>
+          <p className="mt-1 font-semibold">{purchase.others.length ? names(["Você", ...purchase.others]) : "Quem entrar marca aqui junto com você."}</p>
         </div>
         <p className="letreiro shrink-0 pb-1.5 text-2xl text-secao">{toGet.length ? `${toGet.length === 1 ? "FALTA" : "FALTAM"} ${toGet.length}` : "TUDO PEGO"}</p>
       </header>

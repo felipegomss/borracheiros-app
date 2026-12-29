@@ -6,15 +6,11 @@ import type { FormState } from "@/components/folha";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
 import * as f from "@/lib/forms";
-import { markTask, removeEvent, removeMeal, removeTask, saveEvent, saveMeal, saveTask, SLOTS, type Slot } from "@/lib/plans";
+import { markTask, removeEvent, removeMeal, removeTask, saveEvent, saveMeal, saveTask, takeTask } from "@/lib/plans";
 
 const eventForm = z.object({ id: f.optionalId, dia: f.day, hora: f.time, titulo: f.text(60, "Escreve o que vai rolar."), nota: f.optionalText(120) });
-const mealForm = z.object({
-  id: f.optionalId, dia: f.optionalDay,
-  refeicao: z.preprocess((v) => v || null, z.enum(Object.keys(SLOTS) as [Slot, ...Slot[]], "Escolhe a refeição.").nullable()),
-  prato: f.text(60, "Escreve o que vão comer."), nota: f.optionalText(120),
-});
-const taskForm = z.object({ id: f.optionalId, dia: f.day, titulo: f.text(80, "Escreve a tarefa."), quem: z.array(z.uuid()).max(100) });
+const mealForm = z.object({ id: f.optionalId, prato: f.text(60, "Escreve o prato."), nota: f.optionalText(120) });
+const taskForm = z.object({ id: f.optionalId, titulo: f.text(80, "Escreve a tarefa."), quem: z.array(z.uuid()).max(100) });
 
 /** Mesma forma pras três folhas: ou apaga, ou confere os campos e salva. */
 async function submit<S extends z.ZodType<{ id?: string }>>(
@@ -43,12 +39,18 @@ export async function submitEvent(_prev: FormState, form: FormData): Promise<For
 
 export async function submitMeal(_prev: FormState, form: FormData): Promise<FormState> {
   const db = await getDb();
-  return submit(form, mealForm, (v, me) => saveMeal(db, me, { day: v.dia, slot: v.refeicao, dish: v.prato, note: v.nota }, v.id), (id) => removeMeal(db, id));
+  return submit(form, mealForm, (v, me) => saveMeal(db, me, { dish: v.prato, note: v.nota }, v.id), (id) => removeMeal(db, id));
 }
 
 export async function submitTask(_prev: FormState, form: FormData): Promise<FormState> {
   const db = await getDb();
-  return submit(form, taskForm, (v, me) => saveTask(db, me, { day: v.dia, title: v.titulo, memberIds: v.quem }, v.id), (id) => removeTask(db, id));
+  return submit(form, taskForm, (v, me) => saveTask(db, me, { title: v.titulo, memberIds: v.quem }, v.id), (id) => removeTask(db, id));
+}
+
+export async function volunteer(form: FormData): Promise<void> {
+  const me = await requireMember();
+  await takeTask(await getDb(), me.id, z.uuid().parse(form.get("id")));
+  revalidatePath("/", "layout");
 }
 
 export async function toggleTask(form: FormData): Promise<void> {

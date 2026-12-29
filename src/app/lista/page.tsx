@@ -17,7 +17,9 @@ import { goShopping, saveItem } from "./actions";
 export const metadata: Metadata = { title: "Lista" };
 
 function whoTook(taken: ListItem["taken"], unit: string | null) {
-  return [...new Set(taken.map((t) => t.name))]
+  const people = [...new Set(taken.map((t) => t.name))];
+  if (people.length > 1 && taken.every((t) => t.quantity === null)) return `${names(people)} pegaram`;
+  return people
     .map((name) => `${firstName(name)} pegou ${quantityLabel(totalTaken(taken.filter((t) => t.name === name)), unit)}`.trim())
     .join(", ");
 }

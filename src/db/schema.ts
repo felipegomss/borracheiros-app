@@ -110,34 +110,26 @@ export const events = pgTable(
   (t) => [index("events_day_idx").on(t.day)],
 );
 
-/** Cardápio. Sem dia = ideia que o grupo ainda vai encaixar. */
-export const meals = pgTable(
-  "meals",
-  {
-    id: id(),
-    day: date("day", { mode: "string" }),
-    slot: text("slot", { enum: ["cafe", "almoco", "lanche", "jantar"] }),
-    dish: text("dish").notNull(),
-    note: text("note"),
-    createdBy: createdBy(),
-    createdAt: createdAt(),
-  },
-  (t) => [index("meals_day_idx").on(t.day)],
-);
+/** Cargas vindas da variável DADOS_INICIAIS que já entraram, pra não repetir no próximo deploy. */
+export const loads = pgTable("loads", { id: text("id").primaryKey(), createdAt: createdAt() });
 
-export const tasks = pgTable(
-  "tasks",
-  {
-    id: id(),
-    day: date("day", { mode: "string" }).notNull(),
-    title: text("title").notNull(),
-    createdBy: member("created_by"),
-    createdAt: createdAt(),
-    doneAt: at("done_at"),
-    doneBy: uuid("done_by").references(() => members.id),
-  },
-  (t) => [index("tasks_day_idx").on(t.day)],
-);
+/** Cardápio: os pratos da viagem, sem dia marcado. O dia, quando tem, está na programação. */
+export const meals = pgTable("meals", {
+  id: id(),
+  dish: text("dish").notNull(),
+  note: text("note"),
+  createdBy: createdBy(),
+  createdAt: createdAt(),
+});
+
+export const tasks = pgTable("tasks", {
+  id: id(),
+  title: text("title").notNull(),
+  createdBy: createdBy(),
+  createdAt: createdAt(),
+  doneAt: at("done_at"),
+  doneBy: uuid("done_by").references(() => members.id),
+});
 
 export const taskMembers = pgTable(
   "task_members",

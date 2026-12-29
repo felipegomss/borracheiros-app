@@ -22,17 +22,21 @@ if (!url) {
   process.exit(0);
 }
 
-/** Primeira carga, vinda de uma variável de ambiente pra não ficar no código. Só entra em banco vazio. */
-async function seed({ items = [], events = [], meals = [] }) {
+/**
+ * Dados do grupo que não podem ficar no código, vindos de uma variável de ambiente.
+ * Cada `lote` entra uma vez só: o que o grupo mudar ou apagar depois não volta.
+ */
+async function load({ lote, items = [], events = [], meals = [], tasks = [] }) {
   await client.begin(async (tx) => {
-    const [{ used }] = await tx`select exists(select 1 from items) or exists(select 1 from events) or exists(select 1 from meals) as used`;
-    if (used) return;
+    const [fresh] = await tx`insert into loads (id) values (${lote}) on conflict do nothing returning id`;
+    if (!fresh) return;
     // O drizzle desliga a conversão de Date deste cliente, por isso o texto.
     const at = (i) => new Date(Date.now() + i).toISOString();
-    for (const [i, name] of items.entries()) await tx`insert into items (name, created_at) values (${name}, ${at(i)})`;
+    for (const [i, name] of items.entries()) await tx`insert into items (name, created_at) values (${name}, ${at(i)}) on conflict do nothing`;
     for (const [i, e] of events.entries()) await tx`insert into events (day, title, created_at) values (${e.day}, ${e.title}, ${at(i)})`;
-    for (const [i, m] of meals.entries()) await tx`insert into meals (day, dish, created_at) values (${m.day ?? null}, ${m.dish}, ${at(i)})`;
-    console.log(`[migrate] primeira carga: ${items.length} itens, ${events.length} na programação, ${meals.length} pratos.`);
+    for (const [i, dish] of meals.entries()) await tx`insert into meals (dish, created_at) values (${dish}, ${at(i)})`;
+    for (const [i, title] of tasks.entries()) await tx`insert into tasks (title, created_at) values (${title}, ${at(i)})`;
+    console.log(`[migrate] lote ${lote}: ${items.length} itens, ${events.length} na programação, ${meals.length} pratos, ${tasks.length} tarefas.`);
   });
 }
 
@@ -56,7 +60,7 @@ try {
   await migrate(db, { migrationsFolder: "./drizzle" });
   console.log("[migrate] migrations em dia.");
   if (process.env.GRUPO) await syncGroup(db, JSON.parse(process.env.GRUPO));
-  if (process.env.DADOS_INICIAIS) await seed(JSON.parse(process.env.DADOS_INICIAIS));
+  if (process.env.DADOS_INICIAIS) await load(JSON.parse(process.env.DADOS_INICIAIS));
 } catch (err) {
   console.error("[migrate] falhou:", err);
   process.exitCode = 1;

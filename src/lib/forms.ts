@@ -10,7 +10,6 @@ export const text = (max: number, empty: string) =>
 export const optionalText = (max: number) =>
   z.preprocess(clean, z.string().max(max, `Usa até ${max} letras.`)).transform((v) => v || null);
 export const day = z.string().refine(isDay, "Escolhe um dia válido.");
-export const optionalDay = z.union([z.literal("").transform(() => null), day]);
 export const time = z.union([z.literal("").transform(() => null), z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Confere a hora.")]);
 export const optionalId = z.preprocess((v) => v || undefined, z.uuid().optional());
 /** Em branco vale: nem todo item tem quantidade. */
