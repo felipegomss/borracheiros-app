@@ -1,0 +1,29 @@
+@import "tailwindcss";
+
+@theme {
+  --color-placa: #ffc700;
+  --color-placa-forte: #f2b600;
+  --color-borracha: #17150f;
+  --color-borracha-suave: #5c574a;
+  --color-parede: #fbf8ef;
+  --color-linha: #e2dcc9;
+  --color-tinta: #c8201a;
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-letreiro: "Bowlby One", "Arial Black", Impact, sans-serif;
+}
+
+@layer base {
+  html {
+    @apply bg-parede text-borracha antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply min-h-dvh font-sans text-base;
+  }
+  :focus-visible {
+    @apply outline-3 outline-offset-2 outline-borracha;
+  }
+  button {
+    cursor: pointer;
+  }
+}
