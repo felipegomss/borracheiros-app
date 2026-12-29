@@ -16,6 +16,7 @@ export async function goShopping(form: FormData): Promise<void> {
   redirect(`/compras/${id}`);
 }
 
+/** Quem fecha agora é a rota da compra. Fica pras telas abertas antes disso. */
 export async function finishPurchase(id: string): Promise<void> {
   const me = await requireMember();
   const kept = z.uuid().safeParse(id).success && (await closePurchase(await getDb(), id, me.id));

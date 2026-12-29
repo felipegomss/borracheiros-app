@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeftIcon, MinusIcon, PlusIcon, Undo2Icon, XIcon } from "lucide-react";
-import { continuePurchase, finishPurchase } from "@/app/lista/actions";
+import { continuePurchase } from "@/app/lista/actions";
 import { shortDate } from "@/lib/dates";
+import { closeForAll } from "@/lib/fila";
 import { firstName, names } from "@/lib/nomes";
 import { bySector, pickedWhen, stillMissing, totalTaken, type Snapshot, type SnapshotItem } from "@/lib/shopping-ops";
 import { amountLabel, parseQuantity, quantityLabel, round, stepFor, unitLabel, type Unit } from "@/lib/units";
@@ -35,7 +36,8 @@ const alsoTook = (item: SnapshotItem) => {
 
 export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
   const { purchase, send, sync, leave, waiting, online, gone } = useCompra(initial, me);
-  const [closing, startClosing] = useTransition();
+  const [closing, setClosing] = useState(false);
+  const [stuck, setStuck] = useState(false);
   const [leavingNow, startLeaving] = useTransition();
   const [sure, setSure] = useState(false);
   const router = useRouter();
@@ -102,11 +104,15 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
     return { ok: true };
   }
 
-  const close = () =>
-    startClosing(async () => {
-      // Só fecha depois que tudo subiu, senão a compra vai pro registro incompleta.
-      if (await sync()) await finishPurchase(purchase.id);
-    });
+  const close = async () => {
+    setClosing(true);
+    setStuck(false);
+    // Só fecha depois que tudo subiu, senão a compra vai pro registro incompleta.
+    if ((await sync()) && (await closeForAll(purchase.id, me))) return;
+    setClosing(false);
+    setSure(false);
+    setStuck(true);
+  };
 
   const goOut = () =>
     startLeaving(async () => {
@@ -237,6 +243,7 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
               ))}
             </ul>
           </section>
+          {stuck && <p role="alert" className="px-5 pt-3 font-semibold">Não deu pra fechar agora. O que você marcou está guardado. Tenta de novo.</p>}
           <Acoes>
             <Folha
               title="Fora da lista"

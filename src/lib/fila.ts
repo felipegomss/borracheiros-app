@@ -99,6 +99,27 @@ export const postOps = (purchase: string, me: string, ops: Op[], presence?: Pres
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 
+/** Fecha a compra pra todos, levando junto o que faltava subir. Falso = não fechou, e nada se perdeu. */
+export async function closeForAll(purchase: string, me: string): Promise<boolean> {
+  try {
+    const ops = readQueue(purchase, me);
+    const res = await fetch(`/api/compras/${purchase}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ me, ops, close: true }),
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return false;
+    const { kept } = (await res.json()) as { kept: boolean };
+    writeQueue(purchase, me, []);
+    // Página inteira, não o link do Next: quem abriu o app antes de um deploy já sai na versão nova.
+    window.location.assign(kept ? "/compras" : "/lista");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Limpa o que é do grupo ao sair do aparelho. A fila fica: ainda tem que subir. */
 export async function forgetPages(): Promise<void> {
   for (const key of Object.keys(localStorage)) if (key.startsWith(LAST)) localStorage.removeItem(key);

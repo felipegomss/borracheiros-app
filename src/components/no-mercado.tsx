@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronRightIcon, CircleUserRoundIcon } from "lucide-react";
-import { finishPurchase, goShopping } from "@/app/lista/actions";
-import { leavePurchase } from "@/lib/fila";
+import { goShopping } from "@/app/lista/actions";
+import { closeForAll, leavePurchase } from "@/lib/fila";
 import { shortName } from "@/lib/nomes";
 import { useAqui } from "./aqui";
 import { Atualizar } from "./atualizar";
@@ -44,12 +44,21 @@ export function VoltarPraCompra() {
 
 /** Compra parada há horas: provavelmente esqueceram de fechar. */
 export function Parada({ id }: { id: string }) {
+  const { me } = useAqui();
+  const [state, setState] = useState<"parada" | "fechando" | "falhou">("parada");
   return (
     <div className="px-5 py-3">
-      <p className="font-semibold">Essa compra tá parada faz horas. Quer fechar?</p>
+      <p className="font-semibold">{state === "falhou" ? "Não deu pra fechar agora. Tenta de novo." : "Essa compra tá parada faz horas. Quer fechar?"}</p>
       <div className="mt-2 flex gap-2.5">
         <form action={goShopping}><Enviar busy="Abrindo…" className="min-h-12 rounded-md border-2 border-white px-4 font-bold">Continuar</Enviar></form>
-        <form action={finishPurchase.bind(null, id)} className="flex-1"><Enviar busy="Fechando…" className="min-h-12 w-full rounded-md bg-cal px-4 font-bold text-lista">Fechar compra</Enviar></form>
+        <button
+          type="button"
+          disabled={!me || state === "fechando"}
+          onClick={async () => { setState("fechando"); if (!(await closeForAll(id, me!.id))) setState("falhou"); }}
+          className="min-h-12 flex-1 rounded-md bg-cal px-4 font-bold text-lista"
+        >
+          {state === "fechando" ? "Fechando…" : "Fechar compra"}
+        </button>
       </div>
     </div>
   );
