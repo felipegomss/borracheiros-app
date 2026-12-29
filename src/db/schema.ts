@@ -47,6 +47,10 @@ export const noticeDevices = pgTable("notice_devices", {
   p256dh: text("p256dh").notNull(),
   auth: text("auth").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Resposta do serviço de avisos ao último envio, pra saber por que um celular não recebe. 201 = aceito. */
+  lastStatus: integer("last_status"),
+  lastReason: text("last_reason"),
+  lastAt: timestamp("last_at", { withTimezone: true }),
 });
 
 /** O par de chaves que assina os avisos. Uma linha só, criada pelo próprio app na primeira vez (lib/avisos.ts). */

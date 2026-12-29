@@ -1,11 +1,10 @@
-import { after } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { currentMember, sessionToken } from "@/lib/auth";
-import { announceDevice, deviceSchema, publicKey, turnOff, turnOn } from "@/lib/avisos";
+import { deviceSchema, publicKey, testDevice, turnOff, turnOn } from "@/lib/avisos";
 
-/** `me`: pra quem o aparelho quer aviso. `fresh`: a pessoa acabou de tocar em ligar. */
-const body = z.object({ me: z.uuid(), fresh: z.boolean(), device: deviceSchema });
+/** `me`: pra quem o aparelho quer aviso. */
+const body = z.object({ me: z.uuid(), device: deviceSchema });
 const answer = (status: number) => new Response(null, { status });
 
 export async function GET() {
@@ -19,12 +18,15 @@ export async function PUT(req: Request) {
   if (!req.headers.get("content-type")?.startsWith("application/json")) return answer(415);
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return answer(400);
-  const { fresh, device } = parsed.data;
   if (parsed.data.me !== me.id) return answer(403);
-  const db = await getDb();
-  await turnOn(db, (await sessionToken())!, device);
-  if (fresh) after(() => announceDevice(db, device));
+  await turnOn(await getDb(), (await sessionToken())!, parsed.data.device);
   return answer(204);
+}
+
+/** Manda um aviso de teste pra este aparelho e diz se o serviço do celular aceitou. */
+export async function POST() {
+  if (!(await currentMember())) return answer(401);
+  return Response.json({ sent: await testDevice(await getDb(), (await sessionToken())!) });
 }
 
 export async function DELETE() {

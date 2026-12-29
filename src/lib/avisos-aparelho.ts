@@ -2,7 +2,7 @@
 
 /** Guarda quem ligou os avisos aqui. Outra pessoa que entrar no aparelho tem que ligar os dela. */
 const OWNER = "avisos";
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 15_000;
 
 export type Estado = "desligado" | "ligado" | "bloqueado" | "instalar" | "atualizar" | "sem-suporte";
 
@@ -43,7 +43,7 @@ async function subscribe(key: string): Promise<PushSubscription> {
   }
 }
 
-async function call(method: "GET" | "PUT" | "DELETE", body?: unknown): Promise<Response> {
+async function call(method: "GET" | "PUT" | "POST" | "DELETE", body?: unknown): Promise<Response> {
   const res = await fetch("/api/avisos", {
     method,
     headers: body ? { "content-type": "application/json" } : undefined,
@@ -58,10 +58,13 @@ async function call(method: "GET" | "PUT" | "DELETE", body?: unknown): Promise<R
 export async function turnOn(me: string, key: string): Promise<Estado> {
   if ((await Notification.requestPermission()) !== "granted") return readState(me);
   const device = await subscribe(key);
-  await call("PUT", { me, fresh: true, device });
+  await call("PUT", { me, device });
   owner(me);
   return "ligado";
 }
+
+/** Pede um aviso de teste só pra este aparelho. Falso = o serviço do celular não aceitou. */
+export const sendTest = async (): Promise<boolean> => (await (await call("POST")).json()).sent === true;
 
 /** Desliga no aparelho primeiro: mesmo sem sinal, para de chegar. */
 export async function turnOff(): Promise<Estado> {
@@ -79,7 +82,7 @@ async function sync(me: string | null): Promise<void> {
     return;
   }
   if (Notification.permission !== "granted") return;
-  await call("PUT", { me, fresh: false, device: device ?? (await subscribe((await (await call("GET")).json()).key)) });
+  await call("PUT", { me, device: device ?? (await subscribe((await (await call("GET")).json()).key)) });
 }
 
 let queue = Promise.resolve();

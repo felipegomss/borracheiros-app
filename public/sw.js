@@ -53,8 +53,10 @@ self.addEventListener("fetch", (event) => {
 
 // Todo aviso que chega tem que aparecer: o iPhone corta a permissão de quem recebe e não mostra.
 self.addEventListener("push", (event) => {
+  // O iPhone novo já traz o aviso pronto e mostra sozinho.
+  if (event.notification) return;
   let notice = {};
-  try { notice = event.data.json(); } catch { /* chegou vazio ou estragado: mostra o texto padrão */ }
+  try { notice = event.data.json().notification ?? {}; } catch { /* chegou vazio ou estragado: mostra o texto padrão */ }
   event.waitUntil(self.registration.showNotification(notice.title ?? "Novidade nas contas", {
     body: notice.body ?? "Abre o app pra ver.",
     icon: "/icones/b1-192.png",
@@ -62,13 +64,13 @@ self.addEventListener("push", (event) => {
     tag: notice.tag,
     // Mudança num gasto troca o aviso antigo dele, mas toca de novo.
     renotify: Boolean(notice.tag),
-    data: { url: notice.url ?? "/contas" },
+    data: { url: notice.navigate ?? "/contas" },
   }));
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = new URL(event.notification.data.url, self.location.origin).href;
+  const url = new URL(event.notification.data?.url ?? "/contas", self.location.origin).href;
   event.waitUntil((async () => {
     const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     if (!open) return self.clients.openWindow(url);

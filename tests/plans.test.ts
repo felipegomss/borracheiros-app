@@ -58,7 +58,7 @@ describe("programação, cardápio e tarefas", () => {
   });
 
   it("cardápio sai na ordem em que os pratos entraram", async () => {
-    for (const dish of ["Risoto", "Cuscuz"]) await db.insert(meals).values({ dish });
+    await db.insert(meals).values(["Cuscuz", "Risoto"].map((dish, i) => ({ dish, createdAt: new Date(2026, 11, 29, 12, 1 - i) })));
     expect((await listMeals(db)).map((m) => m.dish)).toEqual(["Risoto", "Cuscuz"]);
   });
 

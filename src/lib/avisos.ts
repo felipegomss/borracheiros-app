@@ -11,8 +11,10 @@ import { formatReais } from "./split";
 export type Notice = { title: string; body: string; url: string; tag: string };
 export type Device = { endpoint: string; p256dh: string; auth: string };
 type Keys = { publicKey: string; privateKey: string };
-/** Entrega um aviso e devolve o status HTTP. Os testes trocam por um de mentira. */
-export type Send = (device: Device, notice: Notice, keys: Keys) => Promise<number>;
+/** O que o serviço do celular respondeu. `status` 0 = nem respondeu. */
+export type Answer = { status: number; reason?: string };
+/** Entrega um aviso. Os testes trocam por um de mentira. */
+export type Send = (device: Device, notice: Notice, keys: Keys) => Promise<Answer>;
 
 /** Só os serviços de aviso dos navegadores: o servidor nunca chama um endereço qualquer que alguém mandou. */
 const SERVICES = [/^fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
@@ -55,36 +57,42 @@ export async function turnOff(db: Db, token: string): Promise<void> {
 const TIMEOUT_MS = 10_000;
 const THREE_DAYS_S = 3 * 86_400;
 
+const APP = "https://borracheiros-app.vercel.app";
+
+/**
+ * Formato que o iPhone mostra sozinho, sem depender do service worker (iOS 18.4 em
+ * diante). Nos outros, quem mostra é o `public/sw.js`, lendo o mesmo conteúdo.
+ */
+export const payload = ({ title, body, url, tag }: Notice) =>
+  JSON.stringify({ web_push: 8030, notification: { title, body, navigate: new URL(url, APP).href, tag, lang: "pt-BR", silent: false } });
+
 const push: Send = async ({ endpoint, p256dh, auth }, notice, { publicKey, privateKey }) => {
   try {
-    const sent = await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify(notice), {
-      vapidDetails: { subject: "https://borracheiros-app.vercel.app", publicKey, privateKey },
+    // Sem o cabeçalho Topic: a Apple recusa o aviso inteiro quando não gosta do valor.
+    const sent = await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, payload(notice), {
+      vapidDetails: { subject: APP, publicKey, privateKey },
       TTL: THREE_DAYS_S,
       urgency: "high",
-      topic: notice.tag,
       timeout: TIMEOUT_MS,
     });
-    return sent.statusCode;
+    return { status: sent.statusCode };
   } catch (err) {
-    if (err instanceof WebPushError) return err.statusCode;
-    throw err;
+    if (err instanceof WebPushError) return { status: err.statusCode, reason: /"reason"\s*:\s*"(\w{1,40})"/.exec(err.body)?.[1] };
+    return { status: 0, reason: err instanceof Error ? err.name : undefined };
   }
 };
 
-/** Uma tentativa por aparelho. Nunca lança erro: no pior caso o aviso não chega, e a conta já está certa. */
-async function deliver(db: Db, targets: { device: Device; notice: Notice }[], send: Send): Promise<void> {
-  if (targets.length === 0) return;
-  const keys = await keysOf(db);
-  await Promise.all(targets.map(async ({ device, notice }) => {
-    try {
-      const status = await send(device, notice, keys);
-      // O aparelho desligou por fora do app, ou desinstalou.
-      if (status === 404 || status === 410) await db.delete(noticeDevices).where(eq(noticeDevices.endpoint, device.endpoint));
-      else if (status >= 400) console.error(`[avisos] ${new URL(device.endpoint).hostname} respondeu ${status}`);
-    } catch (err) {
-      console.error("[avisos] não saiu:", err instanceof Error ? err.name : "erro");
-    }
-  }));
+const accepted = (status: number) => status >= 200 && status < 300;
+
+/** Uma tentativa por aparelho, com a resposta anotada nele. No pior caso o aviso não chega, e a conta já está certa. */
+async function deliver(db: Db, device: Device, notice: Notice, keys: Keys, send: Send): Promise<Answer> {
+  const answer = await send(device, notice, keys);
+  if (!accepted(answer.status)) console.error(`[avisos] ${new URL(device.endpoint).hostname} respondeu ${answer.status} ${answer.reason ?? ""}`);
+  await db
+    .update(noticeDevices)
+    .set({ lastStatus: answer.status, lastReason: answer.reason ?? null, lastAt: new Date() })
+    .where(eq(noticeDevices.endpoint, device.endpoint));
+  return answer;
 }
 
 const address = { endpoint: noticeDevices.endpoint, p256dh: noticeDevices.p256dh, auth: noticeDevices.auth };
@@ -96,7 +104,13 @@ async function notify(db: Db, notices: Map<string, Notice>, send: Send): Promise
     .from(noticeDevices)
     .innerJoin(sessions, eq(sessions.tokenHash, noticeDevices.session))
     .where(and(inArray(sessions.memberId, [...notices.keys()]), gt(sessions.expiresAt, new Date())));
-  await deliver(db, devices.map(({ memberId, ...device }) => ({ device, notice: notices.get(memberId)! })), send);
+  if (devices.length === 0) return;
+  const keys = await keysOf(db);
+  await Promise.all(devices.map(({ memberId, ...device }) => safely(async () => {
+    const { status } = await deliver(db, device, notices.get(memberId)!, keys, send);
+    // O aparelho desligou por fora do app, ou desinstalou.
+    if (status === 404 || status === 410) await db.delete(noticeDevices).where(eq(noticeDevices.endpoint, device.endpoint));
+  })));
 }
 
 const safely = async (work: () => Promise<void>) => {
@@ -107,12 +121,13 @@ const safely = async (work: () => Promise<void>) => {
   }
 };
 
-/** Confirma no próprio aparelho que o caminho inteiro funciona. */
-export const announceDevice = (db: Db, device: Device, send: Send = push) =>
-  safely(() => deliver(db, [{
-    device,
-    notice: { title: "Avisos ligados", body: "É assim que chega quando lançarem um gasto com você.", url: "/contas", tag: "ligado" },
-  }], send));
+/** Aviso de teste, só pro aparelho desta sessão. Diz se o serviço do celular aceitou. */
+export async function testDevice(db: Db, token: string, send: Send = push): Promise<boolean> {
+  const [device] = await db.select(address).from(noticeDevices).where(eq(noticeDevices.session, sessionHash(token)));
+  if (!device) return false;
+  const notice = { title: "Avisos ligados", body: "É assim que chega quando lançarem um gasto com você.", url: "/contas", tag: "teste" };
+  return accepted((await deliver(db, device, notice, await keysOf(db), send)).status);
+}
 
 const tagOf = (id: string) => id.replaceAll("-", "");
 

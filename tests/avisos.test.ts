@@ -7,7 +7,7 @@ import webpush from "web-push";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
 import { noticeDevices } from "@/db/schema";
-import { announceChange, announceExpense, announcePayment, type Device, deviceSchema, type Notice, publicKey, type Send, turnOff, turnOn } from "@/lib/avisos";
+import { announceChange, announceExpense, announcePayment, type Device, deviceSchema, type Notice, payload, publicKey, type Send, testDevice, turnOff, turnOn } from "@/lib/avisos";
 import { changePassword, clearPassword, closeSession, createPassword, signInWith } from "@/lib/members";
 import { type ExpenseInput, getMoney, payTransfer, removeExpense, saveExpense, undoPayment } from "@/lib/money";
 import { join } from "./helpers";
@@ -22,7 +22,7 @@ let sent: { to: string; notice: Notice }[];
 const deviceOf = (name: string): Device => ({ endpoint: `https://fcm.googleapis.com/fcm/send/${name}`, p256dh: "chave", auth: "segredo" });
 const send: Send = async (device, notice) => {
   sent.push({ to: device.endpoint.split("/").at(-1)!, notice });
-  return 201;
+  return { status: 201 };
 };
 const people = () => sent.map((s) => s.to).sort();
 
@@ -211,9 +211,34 @@ describe("quando dá errado", () => {
   });
 
   it("aparelho que não existe mais sai da lista, os outros ficam", async () => {
-    await announceExpense(db, await spend(ana, ana, [beto, caio]), async (device) => (device.endpoint === beto.device.endpoint ? 410 : 201));
+    await announceExpense(db, await spend(ana, ana, [beto, caio]), async (device) => ({ status: device.endpoint === beto.device.endpoint ? 410 : 201 }));
     expect(await db.select().from(noticeDevices).where(eq(noticeDevices.endpoint, beto.device.endpoint))).toEqual([]);
     expect(await db.select().from(noticeDevices)).toHaveLength(2);
+  });
+});
+
+describe("teste do aparelho", () => {
+  const last = async (p: Person) => {
+    const [row] = await db.select().from(noticeDevices).where(eq(noticeDevices.endpoint, p.device.endpoint));
+    return [row?.lastStatus, row?.lastReason];
+  };
+
+  it("vai só pro aparelho de quem pediu e anota a resposta", async () => {
+    expect(await testDevice(db, beto.token, send)).toBe(true);
+    expect(people()).toEqual(["beto"]);
+    expect(await last(beto)).toEqual([201, null]);
+    expect(await last(caio)).toEqual([null, null]);
+  });
+
+  it("recusa do celular aparece pra pessoa e fica anotada, sem desligar o aparelho", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await testDevice(db, beto.token, async () => ({ status: 400, reason: "BadWebPushTopic" }))).toBe(false);
+    expect(await last(beto)).toEqual([400, "BadWebPushTopic"]);
+    expect(await testDevice(db, beto.token, async () => ({ status: 410 }))).toBe(false);
+    expect(await last(beto)).toEqual([410, null]);
+    await turnOff(db, beto.token);
+    expect(await testDevice(db, beto.token, send)).toBe(false);
+    quiet.mockRestore();
   });
 });
 
@@ -249,7 +274,10 @@ describe("envio de verdade", () => {
     const open = createDecipheriv("aes-128-gcm", derive("aes128gcm", 16), derive("nonce", 12));
     open.setAuthTag(box.subarray(-16));
     const text = Buffer.concat([open.update(box.subarray(0, -16)), open.final()]).toString().replace(/\x02\0*$/, "");
-    expect(JSON.parse(text)).toMatchObject({ title: "Mercado, R$ 90,00", body: "Ana pagou. Sua parte: R$ 90,00." });
+    expect(JSON.parse(text)).toMatchObject({
+      web_push: 8030,
+      notification: { title: "Mercado, R$ 90,00", body: "Ana pagou. Sua parte: R$ 90,00.", navigate: `https://borracheiros-app.vercel.app/contas/gastos/${id}` },
+    });
 
     const [, jwt, k] = /t=([^,]+), ?k=(.+)/.exec(String(request.headers.Authorization))!;
     expect(k).toBe(await publicKey(db));
@@ -258,7 +286,8 @@ describe("envio de verdade", () => {
     const key = createPublicKey({ format: "jwk", key: { kty: "EC", crv: "P-256", x: point.subarray(1, 33).toString("base64url"), y: point.subarray(33).toString("base64url") } });
     expect(verify("sha256", Buffer.from(`${head}.${claims}`), { key, dsaEncoding: "ieee-p1363" }, Buffer.from(signature, "base64url"))).toBe(true);
     expect(JSON.parse(Buffer.from(claims, "base64url").toString())).toMatchObject({ aud: "https://fcm.googleapis.com", sub: "https://borracheiros-app.vercel.app" });
-    expect(request.headers).toMatchObject({ Urgency: "high", Topic: id.replaceAll("-", "") });
+    expect(request.headers).toMatchObject({ Urgency: "high" });
+    expect(request.headers).not.toHaveProperty("Topic");
   });
 });
 
@@ -285,8 +314,9 @@ describe("sw.js", () => {
 
   it("mostra todo aviso, até o que chega estragado", async () => {
     const { fire, shown } = worker();
-    await fire("push", { data: { json: () => ({ title: "Mercado", body: "Ana pagou.", url: "/contas/gastos/1", tag: "1" }) } });
+    await fire("push", { data: { json: () => JSON.parse(payload({ title: "Mercado", body: "Ana pagou.", url: "/contas/gastos/1", tag: "1" })) } });
     await fire("push", { data: null });
+    await fire("push", { data: null, notification: {} });
     expect(shown.map(([title, o]) => [title, o.body, o.tag, o.renotify])).toEqual([["Mercado", "Ana pagou.", "1", true], ["Novidade nas contas", "Abre o app pra ver.", undefined, false]]);
   });
 

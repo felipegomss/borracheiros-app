@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, useSyncExternalStore, useTransition } from "react";
-import { type Estado, readState, turnOff, turnOn } from "@/lib/avisos-aparelho";
+import { type Estado, readState, sendTest, turnOff, turnOn } from "@/lib/avisos-aparelho";
 
 /** Vazio enquanto o aparelho não respondeu. Lê de novo quando a pessoa volta dos ajustes do celular. */
 function useEstado(me: string) {
@@ -35,18 +35,26 @@ const AJUDA: Partial<Record<Estado, string>> = {
 export function Avisos({ me, chave }: { me: string; chave: string }) {
   const [state, setState] = useEstado(me);
   const [error, setError] = useState("");
+  const [sent, setSent] = useState(false);
+  const [doing, setDoing] = useState("");
   const [pending, start] = useTransition();
   if (!state) return null;
 
-  const change = (work: Promise<Estado>, failed: string) => {
+  const run = (name: string, work: () => Promise<void>, failed: string) => {
     setError("");
+    setSent(false);
+    setDoing(name);
     start(async () => {
       try {
-        setState(await work);
+        await work();
       } catch {
         setError(failed);
       }
     });
+  };
+  const test = async () => {
+    if (await sendTest()) setSent(true);
+    else setError("O aviso de teste não saiu. Tenta mandar de novo daqui a pouco.");
   };
 
   return (
@@ -71,22 +79,31 @@ export function Avisos({ me, chave }: { me: string; chave: string }) {
         <button
           type="button"
           disabled={pending}
-          onClick={() => change(turnOn(me, chave), "Não deu pra ligar. Confere a internet e tenta de novo.")}
+          onClick={() => {
+            // O pedido de permissão tem que sair direto do toque.
+            const asked = turnOn(me, chave);
+            run("ligar", async () => {
+              const now = await asked;
+              setState(now);
+              if (now === "ligado") await test();
+            }, "Não deu pra ligar. Confere a internet e tenta de novo.");
+          }}
           className="botao botao-secao mt-3 w-full"
         >
           {pending ? "Ligando…" : "Ligar avisos"}
         </button>
       )}
       {state === "ligado" && (
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => change(turnOff(), "Não deu pra desligar. Tenta de novo.")}
-          className="botao mt-3 w-full border-2 border-secao text-secao"
-        >
-          {pending ? "Desligando…" : "Desligar avisos"}
-        </button>
+        <div className="mt-3 flex gap-2.5">
+          <button type="button" disabled={pending} onClick={() => run("desligar", async () => setState(await turnOff()), "Não deu pra desligar. Tenta de novo.")} className="botao border-2 border-secao text-secao">
+            {pending && doing === "desligar" ? "Desligando…" : "Desligar"}
+          </button>
+          <button type="button" disabled={pending} onClick={() => run("testar", test, "Sem sinal. Tenta de novo quando voltar.")} className="botao botao-secao flex-1">
+            {pending && doing !== "desligar" ? "Mandando…" : "Mandar um teste"}
+          </button>
+        </div>
       )}
+      <p role="status" className="pt-3 font-semibold empty:hidden">{sent && "Teste mandado. Se não aparecer em alguns segundos, olha a Central de Notificações e os ajustes de notificação do celular."}</p>
       <p role="alert" className="pt-3 font-semibold text-alerta empty:hidden">{error}</p>
     </section>
   );
