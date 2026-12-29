@@ -22,7 +22,9 @@ export default async function TasksPage() {
   return (
     <Tela section="tarefas">
       <Atualizar seconds={60} />
-      <h1 className="letreiro px-5 pt-5 pb-4 text-[2.875rem] text-secao">TAREFAS</h1>
+      <h1 className="letreiro px-5 pt-5 text-[2.875rem] text-secao">TAREFAS</h1>
+      {all.length > 0 && <p className="letreiro px-5 pt-3 text-[1.75rem]"><span className="pincelada">COLABORARÁS!</span></p>}
+      <div className="h-5" />
       {all.length === 0 && <p className="px-5 text-lg">Nenhuma tarefa ainda.</p>}
       <ul className="mx-5 divide-y divide-linha border-y border-linha empty:hidden">
         {taken.map((task) => (
@@ -48,7 +50,6 @@ export default async function TasksPage() {
           </ul>
         </section>
       )}
-      {all.length > 0 && <p className="letreiro px-5 pt-8 text-[clamp(2.5rem,13.5vw,4.25rem)] text-secao"><span className="pincelada">COLABORARÁS!</span></p>}
     </Tela>
   );
 }
