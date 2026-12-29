@@ -2,8 +2,8 @@
 export function Placa({ children }: { children?: React.ReactNode }) {
   return (
     <header className="relative overflow-hidden bg-placa pt-[env(safe-area-inset-top)]">
-      <Pneu className="absolute -top-14 -right-16 size-56 sm:right-[max(-4rem,calc(50%-19rem))]" />
-      <div className="relative mx-auto max-w-lg px-5 pt-24 pb-7">
+      <Pneu className="absolute -top-20 -right-10 size-48 sm:right-[max(-2.5rem,calc(50%-18rem))]" />
+      <div className="relative mx-auto max-w-lg px-5 pt-30 pb-7">
         <p className="font-letreiro text-[clamp(1.75rem,9.2vw,2.75rem)] leading-none uppercase">Borracheiros</p>
         {children && <div className="mt-3 text-lg font-medium">{children}</div>}
       </div>
