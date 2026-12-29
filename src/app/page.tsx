@@ -1,9 +1,9 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import { PlusIcon, ShoppingBasketIcon, UsersIcon } from "lucide-react";
 import { submitEvent } from "@/app/plan-actions";
 import { Atualizar } from "@/components/atualizar";
 import { Campo } from "@/components/campos";
+import { ConviteForm } from "@/components/convite-form";
 import { Folha } from "@/components/folha";
 import { Placa } from "@/components/placa";
 import { Regua } from "@/components/regua";
@@ -11,16 +11,10 @@ import { Acoes, Certo, Etiqueta, Tela } from "@/components/tela";
 import { getDb } from "@/db";
 import { currentMember } from "@/lib/auth";
 import { clock, dayNumber, daysBetween, longDate, pickDay, shortTime, today, tripDays, until, weekday, type Day } from "@/lib/dates";
-import { inviteCode } from "@/lib/invite";
 import { listEvents } from "@/lib/plans";
 import { listItems } from "@/lib/shopping";
 
 type Event = Awaited<ReturnType<typeof listEvents>>[number];
-
-export async function generateMetadata(): Promise<Metadata> {
-  const code = inviteCode();
-  return code && (await currentMember()) ? { manifest: `/entrar/${encodeURIComponent(code)}/manifest.webmanifest` } : {};
-}
 
 function EventFields({ event, day }: { event?: Event; day: Day }) {
   return (
@@ -41,8 +35,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     return (
       <>
         <Placa>O app da viagem.</Placa>
-        <main className="mx-auto max-w-lg px-5 py-8 text-lg">
+        <main className="mx-auto max-w-lg space-y-6 px-5 py-8 text-lg">
           <p>Pra entrar, abre o link de convite que mandaram no grupo.</p>
+          <ConviteForm />
         </main>
       </>
     );

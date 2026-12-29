@@ -31,6 +31,13 @@ export async function enter(_prev: EnterState, form: FormData): Promise<EnterSta
   redirect("/");
 }
 
+/** Aceita o link inteiro ou só o código. */
+export async function openInvite(_prev: EnterState, form: FormData): Promise<EnterState> {
+  const code = String(form.get("convite") ?? "").trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split("/").at(-1);
+  if (!isValidInvite(code)) return { error: BAD_INVITE };
+  redirect(`/entrar/${encodeURIComponent(code)}`);
+}
+
 export async function leave(): Promise<void> {
   await signOut();
   redirect("/");
