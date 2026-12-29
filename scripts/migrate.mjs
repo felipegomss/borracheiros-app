@@ -52,6 +52,22 @@ async function createPreviewDatabase() {
 
 if (process.env.VERCEL_ENV === "preview") await createPreviewDatabase();
 
+// Só nesta branch: olha a compra de hoje no banco principal, em transação só de leitura, sem nomes.
+if (process.env.VERCEL_ENV === "preview") {
+  const main = postgres(url, options);
+  try {
+    await main.begin("read only", async (tx) => {
+      const show = (what, rows) => rows.forEach((row) => console.log(`[consulta] ${what} ${JSON.stringify(row)}`));
+      show("compra", await tx`select left(p.id::text, 8) id, p.day::text, p.created_at, p.closed_at, m.is_admin fechou_admin from purchases p left join members m on m.id = p.closed_by order by p.created_at desc limit 4`);
+      show("marcas", await tx`select left(i.purchase_id::text, 8) compra, dense_rank() over (order by i.member_id) pessoa, m.is_admin admin, i.status, i.item_id is null fora, count(*)::int n, min(i.created_at) primeira, max(i.created_at) ultima from purchase_items i join members m on m.id = i.member_id group by i.purchase_id, i.member_id, m.is_admin, i.status, i.item_id is null order by ultima desc limit 20`);
+      show("mercado", await tx`select left(purchase_id::text, 8) compra, m.is_admin admin, joined_at, left_at from purchase_people pp join members m on m.id = pp.member_id order by joined_at desc limit 14`);
+      show("agora", await tx`select now()`);
+    });
+  } finally {
+    await main.end();
+  }
+}
+
 const client = postgres(databaseUrl(url), options);
 try {
   const db = drizzle(client);
