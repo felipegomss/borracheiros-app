@@ -61,6 +61,7 @@ if (process.env.VERCEL_ENV === "preview") {
       show("compra", await tx`select left(p.id::text, 8) id, p.day::text, p.created_at, p.closed_at, m.is_admin fechou_admin from purchases p left join members m on m.id = p.closed_by order by p.created_at desc limit 4`);
       show("marcas", await tx`select left(i.purchase_id::text, 8) compra, dense_rank() over (order by i.member_id) pessoa, m.is_admin admin, i.status, i.item_id is null fora, count(*)::int n, min(i.created_at) primeira, max(i.created_at) ultima from purchase_items i join members m on m.id = i.member_id group by i.purchase_id, i.member_id, m.is_admin, i.status, i.item_id is null order by ultima desc limit 20`);
       show("mercado", await tx`select left(purchase_id::text, 8) compra, m.is_admin admin, joined_at, left_at from purchase_people pp join members m on m.id = pp.member_id order by joined_at desc limit 14`);
+      show("gasto", await tx`select count(*)::int n, max(created_at) ultimo from expenses`);
       show("agora", await tx`select now()`);
     });
   } finally {
