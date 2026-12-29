@@ -33,7 +33,7 @@ export function InviteButton({ path }: { path: string }) {
         className="botao botao-secao w-full"
       >
         <Share2Icon aria-hidden="true" className="size-5" />
-        Chamar alguém pro grupo
+        Mandar o convite no grupo
       </button>
       <p role="status" className="mt-2 min-h-6 text-sm break-words text-tinta-suave">{message}</p>
     </div>

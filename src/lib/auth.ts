@@ -3,7 +3,7 @@ import { cache } from "react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getDb, hasDatabase } from "@/db";
-import { closeSession, memberByToken, openSession, SESSION_DAYS } from "./members";
+import { closeSession, memberByToken, SESSION_DAYS } from "./members";
 
 const COOKIE = "borracheiros_sessao";
 
@@ -14,9 +14,8 @@ export const currentMember = cache(async () => {
   return memberByToken(await getDb(), token);
 });
 
-export async function signIn(memberId: string): Promise<boolean> {
-  const token = await openSession(await getDb(), memberId);
-  if (!token) return false;
+/** Guarda neste aparelho a sessão aberta por `lib/members`. */
+export async function remember(token: string): Promise<void> {
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
@@ -24,7 +23,6 @@ export async function signIn(memberId: string): Promise<boolean> {
     path: "/",
     maxAge: SESSION_DAYS * 86_400,
   });
-  return true;
 }
 
 export async function signOut(): Promise<void> {

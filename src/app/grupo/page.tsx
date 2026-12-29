@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { leave } from "@/app/actions";
 import { InviteButton } from "@/components/invite-button";
 import { Tela } from "@/components/tela";
+import { ZerarSenha } from "@/components/zerar-senha";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
 import { inviteCode } from "@/lib/invite";
@@ -23,7 +24,11 @@ export default async function GroupPage() {
         {people.map((p) => (
           <li key={p.id} className="flex min-h-14 items-center justify-between gap-3 text-lg font-semibold">
             <span className="min-w-0 break-words">{p.name}</span>
-            {p.id === me.id && <span className="rounded-xs bg-etiqueta px-2 py-1.5 text-base leading-none font-bold">você</span>}
+            {p.id === me.id ? (
+              <span className="rounded-xs bg-etiqueta px-2 py-1.5 text-base leading-none font-bold">você</span>
+            ) : !p.hasPassword ? (
+              <span className="shrink-0 text-base font-medium text-tinta-suave">ainda não entrou</span>
+            ) : me.isAdmin && <ZerarSenha id={p.id} name={p.name} />}
           </li>
         ))}
       </ul>

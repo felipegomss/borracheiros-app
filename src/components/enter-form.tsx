@@ -1,63 +1,90 @@
 "use client";
 
-import { useActionState } from "react";
-import { ChevronRightIcon } from "lucide-react";
-import { enter } from "@/app/actions";
+import { useActionState, useState } from "react";
+import { enter, login } from "@/app/actions";
 
-type Props = { code: string; people: { id: string; name: string }[] };
+function Senha({ nova = false }: { nova?: boolean }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div>
+      <label htmlFor="senha" className="block font-semibold">{nova ? "Cria a sua senha" : "Sua senha"}</label>
+      <div className="relative mt-1.5">
+        <input
+          id="senha"
+          name="senha"
+          type={show ? "text" : "password"}
+          required
+          minLength={nova ? 6 : undefined}
+          maxLength={100}
+          autoComplete={nova ? "new-password" : "current-password"}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-describedby="ajuda erro"
+          className="campo pr-24"
+        />
+        <button type="button" aria-pressed={show} onClick={() => setShow(!show)} className="absolute inset-y-0 right-0 px-4 font-semibold text-secao">
+          {show ? "Esconder" : "Mostrar"}
+        </button>
+      </div>
+      <p id="ajuda" className="mt-2 text-sm text-tinta-suave">
+        {nova ? "Pelo menos 6 letras ou números. Você vai usar em qualquer celular." : "Esqueceu? Pede no grupo pra zerarem e cria outra pelo convite."}
+      </p>
+    </div>
+  );
+}
 
-export function EnterForm({ code, people }: Props) {
+const Entrar = ({ pending, label = "Entrar" }: { pending: boolean; label?: string }) => (
+  <button disabled={pending} className="botao botao-secao w-full">{pending ? "Entrando…" : label}</button>
+);
+
+const Erro = ({ children }: { children?: string }) => (
+  <p id="erro" role="alert" className="min-h-6 font-semibold text-alerta">{children}</p>
+);
+
+/** Pelo convite: nome na lista fechada, e a senha de cada um. */
+export function EnterForm({ code, people }: { code: string; people: { id: string; name: string; hasPassword: boolean }[] }) {
   const [state, action, pending] = useActionState(enter, null);
+  const [chosen, setChosen] = useState("");
+  const person = people.find((p) => p.id === chosen);
 
   return (
-    <div className="space-y-8">
-      {people.length > 0 && (
-        <form action={action}>
-          <input type="hidden" name="codigo" value={code} />
-          <h2 className="font-semibold">Já está na lista? Toca no seu nome.</h2>
-          <ul className="mt-2 divide-y divide-linha border-y border-linha">
-            {people.map((p) => (
-              <li key={p.id}>
-                <button
-                  name="memberId"
-                  value={p.id}
-                  disabled={pending}
-                  className="flex min-h-14 w-full items-center justify-between gap-3 text-left text-lg active:bg-linha/50 disabled:opacity-60"
-                >
-                  <span className="min-w-0 truncate">{p.name}</span>
-                  <ChevronRightIcon aria-hidden="true" className="size-5 shrink-0 text-tinta-suave" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </form>
+    <form action={action} className="space-y-5">
+      <input type="hidden" name="codigo" value={code} />
+      <label className="block font-semibold">
+        Quem é você?
+        <select name="memberId" required value={chosen} onChange={(e) => setChosen(e.target.value)} className="campo mt-1.5">
+          <option value="" disabled>Escolhe seu nome</option>
+          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+      </label>
+      {person && (
+        <>
+          {/* Pro celular guardar a senha junto com o nome certo. */}
+          <input type="text" name="usuario" autoComplete="username" value={person.name} readOnly hidden />
+          {!person.hasPassword && <input type="hidden" name="nova" value="1" />}
+          <Senha key={person.id} nova={!person.hasPassword} />
+          <Entrar pending={pending} label={person.hasPassword ? "Entrar" : "Criar senha e entrar"} />
+        </>
       )}
+      <Erro>{state?.error}</Erro>
+    </form>
+  );
+}
 
-      <form action={action} className="space-y-3">
-        <input type="hidden" name="codigo" value={code} />
-        <label htmlFor="nome" className="block font-semibold">
-          {people.length > 0 ? "Primeira vez aqui? Escreve seu nome." : "Como o pessoal te chama?"}
-        </label>
-        <input
-          id="nome"
-          name="nome"
-          required
-          minLength={2}
-          maxLength={30}
-          autoComplete="given-name"
-          autoCapitalize="words"
-          aria-describedby="erro"
-          className="campo"
-        />
-        <button
-          disabled={pending}
-          className="botao botao-secao w-full"
-        >
-          {pending ? "Entrando…" : "Entrar"}
-        </button>
-      </form>
-
-      <p id="erro" role="alert" className="min-h-6 font-semibold text-alerta">{state?.error}</p>
-    </div>
+/** Sem o convite: nome escrito, pra lista de pessoas não ficar aberta na internet. */
+export function LoginForm() {
+  const [state, action, pending] = useActionState(login, null);
+  const [name, setName] = useState("");
+  return (
+    <form action={action} className="space-y-5">
+      <label className="block font-semibold">
+        Seu nome
+        <input name="nome" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} autoComplete="username" autoCapitalize="words" autoCorrect="off" spellCheck={false} className="campo mt-1.5" />
+      </label>
+      <Senha />
+      <Entrar pending={pending} />
+      <Erro>{state?.error}</Erro>
+    </form>
   );
 }

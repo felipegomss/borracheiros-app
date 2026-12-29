@@ -3,14 +3,19 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
-/** Quem faz parte do grupo. */
+/** Quem faz parte do grupo. A lista vem de fora do código (src/db/grupo.mjs); ninguém se cadastra pelo app. */
 export const members = pgTable(
   "members",
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
-    /** O primeiro a entrar vira admin. */
+    /** Pode zerar a senha dos outros. */
     isAdmin: boolean("is_admin").notNull().default(false),
+    /** Vazio = ainda não criou a senha, ou ela foi zerada. */
+    passwordHash: text("password_hash"),
+    passwordSetAt: timestamp("password_set_at", { withTimezone: true }),
+    failedLogins: integer("failed_logins").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("members_name_unique").on(sql`lower(${t.name})`)],

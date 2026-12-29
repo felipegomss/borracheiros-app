@@ -3,6 +3,7 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { syncGroup } from "../src/db/grupo.mjs";
 import { databaseUrl, PREVIEW_DATABASE } from "../src/db/url.mjs";
 
 if (!["production", "preview"].includes(process.env.VERCEL_ENV) && process.env.MIGRATE_ON_BUILD !== "1") {
@@ -51,8 +52,10 @@ if (process.env.VERCEL_ENV === "preview") await createPreviewDatabase();
 
 const client = postgres(databaseUrl(url), options);
 try {
-  await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
+  const db = drizzle(client);
+  await migrate(db, { migrationsFolder: "./drizzle" });
   console.log("[migrate] migrations em dia.");
+  if (process.env.GRUPO) await syncGroup(db, JSON.parse(process.env.GRUPO));
   if (process.env.DADOS_INICIAIS) await seed(JSON.parse(process.env.DADOS_INICIAIS));
 } catch (err) {
   console.error("[migrate] falhou:", err);

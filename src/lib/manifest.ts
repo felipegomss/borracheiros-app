@@ -1,7 +1,7 @@
 /**
- * O app instalado no iPhone não herda o login do Safari. Por isso o atalho abre
- * no link de convite: quem já entrou cai direto no início, e quem não entrou só
- * toca no próprio nome uma vez.
+ * O app instalado no iPhone pode não herdar o login do Safari. Por isso o atalho
+ * abre no link de convite: quem já entrou cai direto no início, e quem não entrou
+ * escolhe o nome e põe a senha uma vez.
  */
 export function buildManifest(startUrl: string) {
   return {

@@ -1,74 +1,148 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import type { Db } from "@/db";
+import { syncGroup } from "@/db/grupo.mjs";
 import { createLocalDb } from "@/db/local";
-import { sessions } from "@/db/schema";
-import { addMember, closeSession, listMembers, memberByToken, openSession } from "@/lib/members";
+import { members, sessions } from "@/db/schema";
+import {
+  clearPassword, closeSession, createPassword, findMember, listMembers, memberByToken, signInWith, type Result,
+} from "@/lib/members";
+import { join } from "./helpers";
 
 let db: Db;
+let ana: string, beto: string;
 beforeEach(async () => {
   db = await createLocalDb();
+  [ana, beto] = (await join(db, "Ana Lima", "Beto Souza")) as [string, string];
 });
 
-async function join(name: string) {
-  const r = await addMember(db, name);
+const token = (r: Result<string>) => {
   if (!r.ok) throw new Error(r.error);
   return r.value;
-}
+};
+const row = async (id: string) => (await db.select().from(members).where(eq(members.id, id)))[0]!;
 
-describe("grupo", () => {
-  it("só o primeiro a entrar vira admin", async () => {
-    const all = [];
-    for (const n of ["Ana", "Beto", "Caio", "Duda", "Edu", "Fabi", "Gui", "Hugo"]) all.push(await join(n));
-    expect(all.map((m) => m.isAdmin)).toEqual([true, ...Array(7).fill(false)]);
-    expect(await listMembers(db)).toHaveLength(8);
+describe("senha", () => {
+  it("cada um cria a sua e entra com ela em outro aparelho", async () => {
+    const phone = token(await createPassword(db, ana, "praia1"));
+    expect((await memberByToken(db, phone))?.name).toBe("Ana Lima");
+    const laptop = token(await signInWith(db, ana, "praia1"));
+    expect((await memberByToken(db, laptop))?.id).toBe(ana);
+    expect((await signInWith(db, beto, "praia1")).ok).toBe(false);
   });
 
-  it("não repete nome, nem mudando maiúsculas ou espaços", async () => {
-    await join("João Pedro");
-    expect((await addMember(db, "  joão   pedro ")).ok).toBe(false);
-    expect(await listMembers(db)).toHaveLength(1);
+  it("nome que já tem senha não é tomado pelo convite", async () => {
+    const phone = token(await createPassword(db, ana, "praia1"));
+    expect((await createPassword(db, ana, "invasor")).ok).toBe(false);
+    expect((await signInWith(db, ana, "invasor")).ok).toBe(false);
+    expect(await memberByToken(db, phone)).not.toBeNull();
   });
 
-  it("recusa nome vazio, curto, longo ou que não é texto", async () => {
-    for (const bad of ["", " a ", "x".repeat(31), null, 7]) expect((await addMember(db, bad)).ok).toBe(false);
+  it("duas criações ao mesmo tempo: só uma vale", async () => {
+    const both = await Promise.all([createPassword(db, ana, "primeira"), createPassword(db, ana, "segunda")]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+  });
+
+  it("recusa senha curta ou enorme", async () => {
+    expect((await createPassword(db, ana, "12345")).ok).toBe(false);
+    expect((await createPassword(db, ana, "x".repeat(101))).ok).toBe(false);
+    expect((await listMembers(db)).every((m) => !m.hasPassword)).toBe(true);
+  });
+
+  it("guarda só o hash, e ele não sai nas listas", async () => {
+    await createPassword(db, ana, "praia1");
+    await createPassword(db, beto, "praia1");
+    const [a, b] = [await row(ana), await row(beto)];
+    expect(a.passwordHash).not.toContain("praia1");
+    expect(a.passwordHash).not.toBe(b.passwordHash);
+    expect(JSON.stringify(await listMembers(db))).not.toContain("scrypt");
+  });
+
+  it("5 erros seguidos travam, até com a senha certa, e acertar zera a conta", async () => {
+    await createPassword(db, ana, "praia1");
+    for (let i = 0; i < 4; i++) await signInWith(db, ana, "errada");
+    expect((await signInWith(db, ana, "praia1")).ok).toBe(true);
+    for (let i = 0; i < 5; i++) await signInWith(db, ana, "errada");
+    const locked = await signInWith(db, ana, "praia1");
+    expect(!locked.ok && locked.error).toContain("Espera 1 minuto");
+    await db.update(members).set({ lockedUntil: new Date(Date.now() - 1) }).where(eq(members.id, ana));
+    expect((await signInWith(db, ana, "praia1")).ok).toBe(true);
+    expect((await row(ana)).failedLogins).toBe(0);
+  });
+
+  it("zerar derruba os aparelhos só da pessoa, e ela cria outra", async () => {
+    const old = token(await createPassword(db, ana, "praia1"));
+    const other = token(await createPassword(db, beto, "outra1"));
+    await clearPassword(db, ana);
+    expect(await memberByToken(db, old)).toBeNull();
+    expect(await memberByToken(db, other)).not.toBeNull();
+    expect((await signInWith(db, ana, "praia1")).ok).toBe(false);
+    token(await createPassword(db, ana, "novinha"));
+    expect(await memberByToken(db, old)).toBeNull();
+    expect((await signInWith(db, ana, "novinha")).ok).toBe(true);
+  });
+});
+
+describe("nome escrito", () => {
+  it("aceita inteiro ou só o primeiro, sem acento e sem maiúscula", async () => {
+    await join(db, "João Vítor", "Ana Reis");
+    expect((await findMember(db, "  joao   vitor "))?.name).toBe("João Vítor");
+    expect((await findMember(db, "beto"))?.id).toBe(beto);
+    for (const no of ["ana", "", "souza", "ninguém"]) expect(await findMember(db, no)).toBeNull();
+    expect((await findMember(db, "ANA LIMA"))?.id).toBe(ana);
+  });
+});
+
+describe("lista de pessoas", () => {
+  const names = async () => (await listMembers(db)).map((m) => m.name);
+
+  it("acrescenta quem falta, sem repetir, e roda de novo sem mudar nada", async () => {
+    const group = { pessoas: [{ nome: "Ana Lima", admin: true }, { nome: "Beto Souza" }, { nome: "Caio Reis" }] };
+    await syncGroup(db, group);
+    token(await createPassword(db, ana, "praia1"));
+    await syncGroup(db, group);
+    expect(await names()).toEqual(["Ana Lima", "Beto Souza", "Caio Reis"]);
+    expect((await listMembers(db)).map((m) => [m.isAdmin, m.hasPassword])).toEqual([[true, true], [false, false], [false, false]]);
+  });
+
+  it("renomeia a mesma pessoa em vez de criar outra", async () => {
+    const [duda] = await join(db, "Duda");
+    await syncGroup(db, { pessoas: [{ nome: "Eduarda Reis", era: ["duda"] }] });
+    expect((await row(duda!)).name).toBe("Eduarda Reis");
+    expect(await names()).toHaveLength(3);
+  });
+
+  it("zera a senha antiga de quem esqueceu, mas não a nova", async () => {
+    const old = token(await createPassword(db, ana, "praia1"));
+    const forgot = { esqueceu: [{ nome: "Ana Lima", em: new Date(Date.now() + 1).toISOString() }] };
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await syncGroup(db, forgot);
+    expect(await memberByToken(db, old)).toBeNull();
+    const fresh = token(await createPassword(db, ana, "novinha"));
+    await syncGroup(db, forgot);
+    expect(await memberByToken(db, fresh)).not.toBeNull();
   });
 });
 
 describe("sessão", () => {
-  it("reconhece o aparelho certo e guarda só o hash", async () => {
-    const ana = await join("Ana");
-    const beto = await join("Beto");
-    const [ta, tb] = [await openSession(db, ana.id), await openSession(db, beto.id)];
-    expect((await memberByToken(db, ta!))?.name).toBe("Ana");
-    expect((await memberByToken(db, tb!))?.name).toBe("Beto");
-    const stored = (await db.select().from(sessions)).map((s) => s.tokenHash);
-    expect(stored).not.toContain(ta);
-  });
-
-  it("não aceita token inventado, vazio ou o próprio hash", async () => {
-    const ana = await join("Ana");
-    await openSession(db, ana.id);
-    const [row] = await db.select().from(sessions);
-    for (const t of [undefined, "", "qualquer", row!.tokenHash]) expect(await memberByToken(db, t)).toBeNull();
+  it("guarda só o hash e não aceita token inventado, vazio ou o próprio hash", async () => {
+    const mine = token(await createPassword(db, ana, "praia1"));
+    const [stored] = await db.select().from(sessions);
+    expect(stored!.tokenHash).not.toBe(mine);
+    for (const t of [undefined, "", "qualquer", stored!.tokenHash]) expect(await memberByToken(db, t)).toBeNull();
   });
 
   it("sair encerra só aquele aparelho", async () => {
-    const ana = await join("Ana");
-    const [phone, laptop] = [(await openSession(db, ana.id))!, (await openSession(db, ana.id))!];
+    const phone = token(await createPassword(db, ana, "praia1"));
+    const laptop = token(await signInWith(db, ana, "praia1"));
     await closeSession(db, phone);
     expect(await memberByToken(db, phone)).toBeNull();
     expect(await memberByToken(db, laptop)).not.toBeNull();
   });
 
-  it("sessão vencida não vale", async () => {
-    const ana = await join("Ana");
-    const token = (await openSession(db, ana.id))!;
-    await db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(sessions.memberId, ana.id));
-    expect(await memberByToken(db, token)).toBeNull();
-  });
-
-  it("não abre sessão para quem não existe", async () => {
-    expect(await openSession(db, "00000000-0000-4000-8000-000000000000")).toBeNull();
+  it("vencida não vale", async () => {
+    const mine = token(await createPassword(db, ana, "praia1"));
+    await db.update(sessions).set({ expiresAt: new Date(Date.now() - 1000) });
+    expect(await memberByToken(db, mine)).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { EnterForm } from "@/components/enter-form";
+import { EnterForm, LoginForm } from "@/components/enter-form";
 import { Placa } from "@/components/placa";
 import { getDb } from "@/db";
 import { currentMember } from "@/lib/auth";
@@ -22,9 +22,10 @@ export default async function EnterPage({ params }: Props) {
   if (!isValidInvite(codigo)) {
     return (
       <>
-        <Placa>Esse convite não vale mais.</Placa>
-        <main className="mx-auto max-w-lg px-5 py-8">
-          <p>Pede o link novo no grupo e abre por ele.</p>
+        <Placa>Esse convite foi trocado.</Placa>
+        <main className="mx-auto max-w-lg space-y-6 px-5 py-8">
+          <p>Já tem senha? Entra por aqui. Se ainda não criou a sua, pede o link novo no grupo.</p>
+          <LoginForm />
         </main>
       </>
     );
@@ -33,9 +34,9 @@ export default async function EnterPage({ params }: Props) {
   const people = await listMembers(await getDb());
   return (
     <>
-      <Placa>Chega mais, falta só dizer quem é você.</Placa>
+      <Placa>Chega mais.</Placa>
       <main className="mx-auto max-w-lg px-5 pt-8 pb-[max(2rem,env(safe-area-inset-bottom))]">
-        <EnterForm code={codigo} people={people.map(({ id, name }) => ({ id, name }))} />
+        <EnterForm code={codigo} people={people.map(({ id, name, hasPassword }) => ({ id, name, hasPassword }))} />
       </main>
     </>
   );

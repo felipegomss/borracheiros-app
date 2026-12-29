@@ -2,7 +2,7 @@
 
 PWA da viagem do grupo. Next.js 16, React 19, Tailwind 4, Drizzle e Postgres (Neon), na Vercel.
 
-Por enquanto é só a base: entrada por convite, lista de quem está no grupo e app instalável. As features entram em cima disso.
+Programação do dia, lista de compras, cardápio, tarefas e divisão de contas, em um app instalável.
 
 ## Rodar
 
@@ -15,7 +15,10 @@ Abre `http://localhost:3000/entrar/convite-local-dev`. Sem `DATABASE_URL`, o app
 
 ## Como funciona
 
-- **Entrada:** quem tem o link `/entrar/<INVITE_CODE>` escreve o nome ou toca no próprio nome. Não há senha: quem tem o link pode entrar como qualquer pessoa da lista, então ele fica só no grupo. O primeiro a entrar vira admin.
+- **Entrada:** lista fechada de pessoas. Pelo link `/entrar/<INVITE_CODE>` cada um escolhe o próprio nome e cria a senha; nome que já tem senha só entra com ela. Sem o link, dá pra entrar com nome e senha em qualquer aparelho.
+- **Quem está no grupo:** vem da variável `GRUPO` na Vercel, aplicada a cada deploy (formato em `src/db/grupo.mjs`). O repo é público, então nome de ninguém entra aqui.
+- **Esqueceu a senha:** quem é admin zera em **Grupo**, ou usa `esqueceu` na variável `GRUPO`. A pessoa cria outra pelo convite; gastos e compras não mudam.
+- **Prévia:** usa outro banco (`previa`) no mesmo Neon, com `GRUPO` e `INVITE_CODE` próprios.
 - **Trocar o convite:** muda `INVITE_CODE` na Vercel e faz um redeploy. O link antigo para de valer e quem já entrou continua dentro.
 - **Sessão:** um token por aparelho num cookie `httpOnly`; o banco guarda só o hash. Página ou action com dados do grupo começa por `currentMember()`.
 - **PWA:** o atalho instalado abre pelo link de convite, porque o app na Tela de Início do iPhone não herda o login do Safari.

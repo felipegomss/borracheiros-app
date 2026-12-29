@@ -3,7 +3,7 @@ import { PlusIcon, ShoppingBasketIcon, UsersIcon } from "lucide-react";
 import { submitEvent } from "@/app/plan-actions";
 import { Atualizar } from "@/components/atualizar";
 import { Campo } from "@/components/campos";
-import { ConviteForm } from "@/components/convite-form";
+import { LoginForm } from "@/components/enter-form";
 import { Folha } from "@/components/folha";
 import { Placa } from "@/components/placa";
 import { Regua } from "@/components/regua";
@@ -36,8 +36,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <>
         <Placa>O app da viagem.</Placa>
         <main className="mx-auto max-w-lg space-y-6 px-5 py-8 text-lg">
-          <p>Pra entrar, abre o link de convite que mandaram no grupo.</p>
-          <ConviteForm />
+          <LoginForm />
+          <p className="text-base text-tinta-suave">Primeira vez aqui? Abre o link de convite que mandaram no grupo e cria a sua senha.</p>
         </main>
       </>
     );
