@@ -1,9 +1,9 @@
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "@/db";
-import { items, members, purchaseItems, purchasePeople, purchases } from "@/db/schema";
+import { items, members, purchaseItems, purchasePeople, purchases, sectors } from "@/db/schema";
 import type { Day } from "./dates";
-import { lastPick, missingAmount, type LastPick, type Op, type Snapshot } from "./shopping-ops";
+import { lastPick, missingAmount, type LastPick, type Op, type Sector, type Snapshot } from "./shopping-ops";
 
 /** Compra aberta sem ninguém entrar nem marcar por esse tempo foi esquecida: o app para de levar as pessoas pra ela. */
 export const STALE_HOURS = 3;
@@ -13,6 +13,7 @@ export type Presence = "in" | "out";
 export type ListItem = {
   id: string;
   name: string;
+  sector: Sector | null;
   unit: string | null;
   quantity: number | null;
   /** Quanto falta pegar hoje. Null = falta, sem quantidade definida. Zero = já pego. */
@@ -40,14 +41,21 @@ function pickedRows(db: Db, me: string, except?: string) {
 }
 
 const activeItems = (db: Db) =>
-  db.select().from(items).where(isNull(items.archivedAt)).orderBy(asc(items.createdAt), asc(items.name));
+  db
+    .select({
+      id: items.id, name: items.name, unit: items.unit, quantity: items.quantity,
+      sector: { name: sectors.name, place: sectors.position },
+    })
+    .from(items)
+    .leftJoin(sectors, eq(sectors.name, items.sector))
+    .where(isNull(items.archivedAt)).orderBy(asc(items.createdAt), asc(items.name));
 
 /** A lista vale pra viagem toda: o que foi pego num dia volta a faltar no outro, com o aviso de quando foi. */
 export async function listItems(db: Db, today: Day, me: string): Promise<ListItem[]> {
   const [all, picked] = await Promise.all([activeItems(db), pickedRows(db, me)]);
-  return all.map(({ id, name, unit, quantity }) => {
+  return all.map(({ id, name, sector, unit, quantity }) => {
     const taken = picked.filter((p) => p.itemId === id);
-    return { id, name, unit, quantity, missing: missingAmount(quantity, taken.filter((p) => p.day === today)), last: lastPick(taken) };
+    return { id, name, sector, unit, quantity, missing: missingAmount(quantity, taken.filter((p) => p.day === today)), last: lastPick(taken) };
   });
 }
 
@@ -157,7 +165,7 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
   const gone = new Map(
     here
       .filter((row) => row.itemId && !active.has(row.itemId) && row.status === "picked")
-      .map((row) => [row.itemId!, { id: row.itemId!, name: row.name, unit: row.unit, quantity: row.quantity }]),
+      .map((row) => [row.itemId!, { id: row.itemId!, name: row.name, sector: null, unit: row.unit, quantity: row.quantity }]),
   );
 
   return {
@@ -168,12 +176,12 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
     others: [...new Set([...inside.filter((p) => p.id !== me).map((p) => p.name), ...here.flatMap((row) => row.by ?? [])])],
     closed: purchase.closedAt !== null,
     closedBy: purchase.closedBy,
-    items: [...base, ...gone.values()].map(({ id, name, unit, quantity }) => {
+    items: [...base, ...gone.values()].map(({ id, name, sector, unit, quantity }) => {
       const mine = here.filter((row) => row.itemId === id);
       const picks = mine.filter((row) => row.status === "picked");
       const mark = picks.find((row) => row.by === null) ?? (picks.length ? undefined : mine[0]);
       return {
-        id, name, unit, quantity,
+        id, name, sector, unit, quantity,
         last: lastPick(before.filter((o) => o.itemId === id && o.day < purchase.day)),
         others: [
           ...before.filter((o) => o.itemId === id && o.day === purchase.day).map((o) => ({ name: o.name, quantity: o.quantity, here: false })),

@@ -3,11 +3,11 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
-import { items, purchaseItems, purchasePeople, purchases } from "@/db/schema";
+import { items, purchaseItems, purchasePeople, purchases, sectors } from "@/db/schema";
 import {
   closePurchase, currentPurchase, getSnapshot, listItems, listPurchases, openPurchase, reopenPurchase, saveOps,
 } from "@/lib/shopping";
-import { applyOps, enqueue, missingAmount, type Op, pickedWhen, stillMissing } from "@/lib/shopping-ops";
+import { applyOps, bySector, enqueue, missingAmount, type Op, pickedWhen, stillMissing } from "@/lib/shopping-ops";
 import { join } from "./helpers";
 
 let db: Db;
@@ -244,5 +244,43 @@ describe("compra", () => {
     const first = pick(agua, 1);
     expect(enqueue([first], pick(agua, 2))).toEqual([pick(agua, 2)]);
     expect(enqueue([first], pick(agua, 2), 1)).toEqual([first, pick(agua, 2)]);
+  });
+});
+
+describe("setores", () => {
+  const groups = async (id: string, who: string) => bySector((await getSnapshot(db, id, who))!.items).map((g) => [g.name, g.items.map((i) => i.name)]);
+
+  beforeEach(async () => {
+    await db.insert(sectors).values([{ name: "Padaria", position: 2 }, { name: "Bebidas", position: 1 }]);
+    await db.insert(items).values([{ name: "Pão", sector: "Padaria" }, { name: "Suco", sector: "Bebidas" }, { name: "Bolo", sector: "Padaria" }]);
+  });
+
+  it("aparecem na ordem do mercado, e item sem setor fica no fim", async () => {
+    const id = await openPurchase(db, caio, DAY);
+    const inside = (await groups(id, caio)).map(([name, list]) => [name, [...list!].sort()]);
+    expect(inside).toEqual([["Bebidas", ["Suco"]], ["Padaria", ["Bolo", "Pão"]], ["Outros", ["Gelo", "Água"]]]);
+    expect(bySector(await listItems(db, DAY, caio)).map((g) => g.name)).toEqual(["Bebidas", "Padaria", "Outros"]);
+  });
+
+  it("marcar, devolver ou tirar não muda ninguém de lugar, com ou sem sinal", async () => {
+    const id = await openPurchase(db, caio, DAY);
+    const before = await groups(id, duda);
+    const all = (await getSnapshot(db, id, caio))!.items;
+    await saveOps(db, id, caio, [pick(all[0]!.id, null), skip(all[3]!.id), pick(all[2]!.id, 1)]);
+    expect(await groups(id, duda)).toEqual(before);
+    await saveOps(db, id, caio, [{ kind: "unmark", itemId: all[0]!.id }]);
+    expect(await groups(id, duda)).toEqual(before);
+    const offline = applyOps((await getSnapshot(db, id, duda))!, [pick(all[1]!.id, null)]);
+    expect(bySector(offline.items).map((g) => [g.name, g.items.map((i) => i.name)])).toEqual(before);
+  });
+
+  it("sem setor nenhum, ou numa cópia velha do aparelho, a lista é corrida como antes", () => {
+    expect(bySector([{ sector: null }, {}])).toEqual([{ name: null, items: [{ sector: null }, {}] }]);
+    expect(bySector([])).toEqual([]);
+  });
+
+  it("mudar o nome de um setor leva os itens junto", async () => {
+    await db.update(sectors).set({ name: "Pães" }).where(eq(sectors.name, "Padaria"));
+    expect((await listItems(db, DAY, caio)).filter((i) => i.sector?.name === "Pães")).toHaveLength(2);
   });
 });

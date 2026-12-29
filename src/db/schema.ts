@@ -69,6 +69,9 @@ const member = (name: string) => uuid(name).notNull().references(() => members.i
 const amount = () => numeric("quantity", { precision: 9, scale: 2, mode: "number" });
 
 /** Lista base: o que o grupo precisa, com quanto ao todo quando alguém souber. Tirar da lista só arquiva, pra não mexer nas compras guardadas. */
+/** Setores do mercado, na ordem em que a lista mostra. */
+export const sectors = pgTable("sectors", { name: text("name").primaryKey(), position: integer("position").notNull() });
+
 export const items = pgTable(
   "items",
   {
@@ -76,6 +79,8 @@ export const items = pgTable(
     name: text("name").notNull(),
     quantity: amount(),
     unit: text("unit"),
+    /** Vazio = aparece no fim, em "Outros". */
+    sector: text("sector").references(() => sectors.name, { onUpdate: "cascade", onDelete: "set null" }),
     createdBy: createdBy(),
     createdAt: createdAt(),
     archivedAt: at("archived_at"),

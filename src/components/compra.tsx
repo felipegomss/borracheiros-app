@@ -7,12 +7,12 @@ import { ChevronLeftIcon, MinusIcon, PlusIcon, Undo2Icon, XIcon } from "lucide-r
 import { continuePurchase, finishPurchase } from "@/app/lista/actions";
 import { shortDate } from "@/lib/dates";
 import { firstName, names } from "@/lib/nomes";
-import { pickedWhen, stillMissing, totalTaken, type Snapshot, type SnapshotItem } from "@/lib/shopping-ops";
+import { bySector, pickedWhen, stillMissing, totalTaken, type Snapshot, type SnapshotItem } from "@/lib/shopping-ops";
 import { amountLabel, parseQuantity, quantityLabel, round, stepFor, unitLabel, type Unit } from "@/lib/units";
 import { Campo, CampoQuantidade } from "./campos";
 import { Enviar } from "./enviar";
 import { Folha, type FormState } from "./folha";
-import { Acoes, Certo, Etiqueta, Seta, Tela } from "./tela";
+import { Acoes, Certo, Etiqueta, Seta, Setor, Tela } from "./tela";
 import { useCompra } from "./use-compra";
 
 /** Repetição do dedo no mesmo lugar: a lista sobe depois do toque e o segundo pegaria o item de baixo. */
@@ -61,6 +61,8 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
   const skipped = purchase.items.filter((item) => item.mark?.status === "skipped");
   const stays = (item: SnapshotItem) => shown.has(item.id) && (item.mark ? item.mark.status === "skipped" && item.mark.by !== null : stillMissing(item) === 0);
   const rows = purchase.items.filter((item) => toGet.includes(item) || stays(item));
+  // O nome do setor fica até a próxima arrumada, mesmo com tudo pego: tocar no último item não puxa o resto da lista junto.
+  const groups = bySector(purchase.items).filter(({ items }) => items.some((item) => rows.includes(item) || (toGet.length > 0 && shown.has(item.id))));
   const theirExtras = purchase.extras.filter((e) => e.by !== null);
   const cart = [
     ...purchase.items.flatMap((item) => item.mark?.status === "picked"
@@ -112,6 +114,43 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
       router.push("/lista");
       router.refresh();
     });
+
+  const row = (item: SnapshotItem) => {
+    const taken = !toGet.includes(item);
+    const out = item.mark?.status === "skipped";
+    const height = numbers ? "min-h-16.5" : "min-h-14";
+    return taken ? (
+      <li key={item.id} className="flex items-center pr-3 pl-5 text-tinta-suave">
+        <span className={`flex ${height} min-w-0 flex-1 items-center gap-3.5`}>
+          <span className={`flex shrink-0 justify-center ${numbers ? "w-16.5" : "w-7.5"}`}>
+            {out ? <XIcon aria-hidden="true" className="size-6" /> : <Certo className="text-secao" />}
+          </span>
+          <span className="min-w-0">
+            <span className="block text-xl leading-tight font-semibold break-words line-through decoration-2">{item.name}</span>
+            <span className="block text-sm first-letter:uppercase">{out ? `${firstName(item.mark!.by!)} tirou da compra` : whoElse(item)}</span>
+          </span>
+        </span>
+        <button type="button" aria-label={`${out ? "Voltar" : "Pegar mais"}: ${item.name}`} onClick={() => (out ? send({ kind: "unmark", itemId: item.id }) : pick(item))} className="min-h-12 shrink-0 px-2 font-bold text-secao">
+          {out ? "Voltar" : "Pegar mais"}
+        </button>
+      </li>
+    ) : (
+      <li key={item.id} className="flex">
+        <button type="button" aria-label={`Peguei ${item.name}`} onClick={(e) => tap(item, e.timeStamp)} className={`flex ${height} min-w-0 flex-1 items-center gap-3.5 pl-5 text-left active:bg-linha/40`}>
+          <Falta missing={stillMissing(item)} unit={item.unit} wide={numbers} />
+          <span className="min-w-0 flex-1">
+            <span className="block text-xl leading-tight font-semibold break-words">{item.name}</span>
+            {(item.others.length > 0 || item.last) && (
+              <span className="block text-sm text-tinta-suave first-letter:uppercase">{whoElse(item) || pickedWhen(item.last!, purchase.day)}</span>
+            )}
+          </span>
+        </button>
+        <button type="button" aria-label={`Tirar ${item.name} desta compra`} onClick={() => send({ kind: "mark", itemId: item.id, status: "skipped", quantity: stillMissing(item) || null })} className="flex w-14 items-center justify-center text-tinta-suave">
+          <XIcon aria-hidden="true" className="size-5" />
+        </button>
+      </li>
+    );
+  };
 
   if (gone !== "nunca") {
     return (
@@ -236,44 +275,14 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
         {!online && (waiting ? `Sem sinal. ${waiting === 1 ? "1 marca guardada" : `${waiting} marcas guardadas`} aqui, sobe quando voltar.` : "Sem sinal. Pode continuar marcando.")}
       </p>
 
-      <ul>
-        {rows.map((item) => {
-          const taken = !toGet.includes(item);
-          const out = item.mark?.status === "skipped";
-          const height = numbers ? "min-h-16.5" : "min-h-14";
-          return taken ? (
-            <li key={item.id} className="flex items-center pr-3 pl-5 text-tinta-suave">
-              <span className={`flex ${height} min-w-0 flex-1 items-center gap-3.5`}>
-                <span className={`flex shrink-0 justify-center ${numbers ? "w-16.5" : "w-7.5"}`}>
-                  {out ? <XIcon aria-hidden="true" className="size-6" /> : <Certo className="text-secao" />}
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-xl leading-tight font-semibold break-words line-through decoration-2">{item.name}</span>
-                  <span className="block text-sm first-letter:uppercase">{out ? `${firstName(item.mark!.by!)} tirou da compra` : whoElse(item)}</span>
-                </span>
-              </span>
-              <button type="button" aria-label={`${out ? "Voltar" : "Pegar mais"}: ${item.name}`} onClick={() => (out ? send({ kind: "unmark", itemId: item.id }) : pick(item))} className="min-h-12 shrink-0 px-2 font-bold text-secao">
-                {out ? "Voltar" : "Pegar mais"}
-              </button>
-            </li>
-          ) : (
-            <li key={item.id} className="flex">
-              <button type="button" aria-label={`Peguei ${item.name}`} onClick={(e) => tap(item, e.timeStamp)} className={`flex ${height} min-w-0 flex-1 items-center gap-3.5 pl-5 text-left active:bg-linha/40`}>
-                <Falta missing={stillMissing(item)} unit={item.unit} wide={numbers} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-xl leading-tight font-semibold break-words">{item.name}</span>
-                  {(item.others.length > 0 || item.last) && (
-                    <span className="block text-sm text-tinta-suave first-letter:uppercase">{whoElse(item) || pickedWhen(item.last!, purchase.day)}</span>
-                  )}
-                </span>
-              </button>
-              <button type="button" aria-label={`Tirar ${item.name} desta compra`} onClick={() => send({ kind: "mark", itemId: item.id, status: "skipped", quantity: stillMissing(item) || null })} className="flex w-14 items-center justify-center text-tinta-suave">
-                <XIcon aria-hidden="true" className="size-5" />
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {groups.map(({ name, items }) => {
+        const listed = items.filter((item) => rows.includes(item));
+        return (
+          <Setor key={name} name={name} done={!items.some((item) => toGet.includes(item))}>
+            {listed.map(row)}
+          </Setor>
+        );
+      })}
       {purchase.items.length === 0 && <p className="px-5 py-4 text-lg">A lista do grupo está vazia. O que você pegar entra em <strong>Fora da lista</strong>.</p>}
 
       <Dobra title="Os outros já pegaram" count={covered.filter((item) => !stays(item)).length + theirExtras.length}>

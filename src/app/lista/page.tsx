@@ -4,11 +4,11 @@ import { ChevronRightIcon } from "lucide-react";
 import { Atualizar } from "@/components/atualizar";
 import { Parada, SairDaCompra } from "@/components/no-mercado";
 import { Enviar } from "@/components/enviar";
-import { Acoes, Certo, Etiqueta, Tela } from "@/components/tela";
+import { Acoes, Certo, Etiqueta, Setor, Tela } from "@/components/tela";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
 import { currentPurchase, listItems, type ListItem, type Market } from "@/lib/shopping";
-import { pickedWhen } from "@/lib/shopping-ops";
+import { bySector, pickedWhen } from "@/lib/shopping-ops";
 import { today, type Day } from "@/lib/dates";
 import { names } from "@/lib/nomes";
 import { amountLabel, unitLabel } from "@/lib/units";
@@ -88,7 +88,11 @@ export default async function ListPage() {
         </Link>
       </header>
       {items.length === 0 && <p className="px-5 py-4 text-lg">A lista ainda está vazia.</p>}
-      <ul>{missing.map((item) => <ItemRow key={item.id} item={item} numbers={numbers} now={now} />)}</ul>
+      {bySector(missing).map((sector) => (
+        <Setor key={sector.name} name={sector.name}>
+          {sector.items.map((item) => <ItemRow key={item.id} item={item} numbers={numbers} now={now} />)}
+        </Setor>
+      ))}
       {done.length > 0 && (
         <>
           <h2 className="px-5 pt-6 pb-1 font-bold">Pegos hoje</h2>

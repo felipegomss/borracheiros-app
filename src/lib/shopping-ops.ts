@@ -20,9 +20,14 @@ export type Snapshot = {
 
 export type LastPick = { day: Day; people: string[] };
 
+/** `place`: a posição do setor na lista. */
+export type Sector = { name: string; place: number };
+
 export type SnapshotItem = {
   id: string;
   name: string;
+  /** Falta nas compras guardadas no aparelho antes de existir setor. */
+  sector?: Sector | null;
   unit: string | null;
   /** Quanto o grupo precisa ao todo, se alguém disse. */
   quantity: number | null;
@@ -111,3 +116,18 @@ export function missingAmount(quantity: number | null, taken: Taken): number | n
 }
 
 export const stillMissing = (item: SnapshotItem) => missingAmount(item.quantity, item.others);
+
+const NO_SECTOR: Sector = { name: "Outros", place: Infinity };
+
+/** Junta por setor, na ordem dos setores e sem mexer na ordem de dentro. Sem nenhum setor, é um grupo só, sem nome. */
+export function bySector<T extends { sector?: Sector | null }>(items: T[]): { name: string | null; items: T[] }[] {
+  if (!items.some((item) => item.sector)) return items.length ? [{ name: null, items }] : [];
+  const groups = new Map<string, { place: number; name: string; items: T[] }>();
+  for (const item of items) {
+    const { name, place } = item.sector ?? NO_SECTOR;
+    const group = groups.get(name) ?? { name, place, items: [] };
+    group.items.push(item);
+    groups.set(name, group);
+  }
+  return [...groups.values()].sort((a, b) => a.place - b.place).map(({ name, items }) => ({ name, items }));
+}

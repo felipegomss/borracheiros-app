@@ -94,3 +94,17 @@ export function Certo({ className = "text-etiqueta" }: { className?: string }) {
     </svg>
   );
 }
+
+/** Um setor do mercado, com o nome em cima. Sem nome, é a lista corrida. `done`: não falta mais nada nele. */
+export function Setor({ name, done = false, children }: { name: string | null; done?: boolean; children?: React.ReactNode }) {
+  return (
+    <section>
+      {name && (
+        <h2 className={`letreiro flex min-h-11 items-end gap-2 px-5 pt-4 pb-1 text-[1.375rem] uppercase ${done ? "text-tinta-suave" : "text-secao"}`}>
+          {name}{done && <><Certo className="text-secao" /><span className="sr-only">, tudo pego</span></>}
+        </h2>
+      )}
+      <ul>{children}</ul>
+    </section>
+  );
+}
