@@ -19,6 +19,8 @@ export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) 
   const { purchase, send, sync, waiting, online, gone } = useCompra(initial);
   const [closing, startClosing] = useTransition();
   const [open, setOpen] = useState<string | null>(null);
+  /** Ids na ordem em que entraram no carrinho, o último primeiro: errou o toque, o item está logo ali. */
+  const [recent, setRecent] = useState<string[]>([]);
 
   const undecided = purchase.items.filter((item) => !item.mark);
   const toGet = undecided.filter((item) => stillMissing(item) !== 0);
@@ -30,10 +32,15 @@ export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) 
       ? [{ id: item.id, name: item.name, unit: item.unit, quantity: item.mark.quantity, note: whoElse(item), extra: false }]
       : []),
     ...purchase.extras.map((e) => ({ ...e, note: "fora da lista", extra: true })),
-  ];
+  ].reverse();
+  const order = (id: string) => (recent.includes(id) ? recent.indexOf(id) : recent.length);
+  cart.sort((a, b) => order(a.id) - order(b.id));
+  const onTop = (id: string) => setRecent((ids) => [id, ...ids.filter((other) => other !== id)]);
 
-  const pick = (item: SnapshotItem) =>
+  const pick = (item: SnapshotItem) => {
+    onTop(item.id);
     send({ kind: "mark", itemId: item.id, status: "picked", quantity: stillMissing(item) || (item.quantity === null ? null : Math.min(1, item.quantity)) });
+  };
 
   const change = (row: (typeof cart)[number], direction: 1 | -1) => {
     const quantity = round((row.quantity ?? 0) + direction * stepFor(row.unit));
@@ -47,7 +54,9 @@ export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) 
     const quantity = parseQuantity(form.get("quantidade"));
     if (!name) return { ok: false, error: "Escreve o que você pegou." };
     if (quantity === null && String(form.get("quantidade") ?? "").trim()) return { ok: false, error: "Confere a quantidade." };
-    send({ kind: "extra", id: crypto.randomUUID(), name: name.slice(0, 60), quantity, unit: quantity === null ? null : (form.get("unidade") as Unit) });
+    const id = crypto.randomUUID();
+    onTop(id);
+    send({ kind: "extra", id, name: name.slice(0, 60), quantity, unit: quantity === null ? null : (form.get("unidade") as Unit) });
     return { ok: true };
   }
 
@@ -73,13 +82,13 @@ export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) 
       nav={false}
       band={
         <>
-          <section aria-label="No carrinho" className="max-h-[46dvh] overflow-y-auto pt-4">
+          <section aria-label="No carrinho" className="pt-4">
             <h2 className="letreiro px-5 text-[1.375rem] tracking-wide">
               {cart.length ? "NO CARRINHO" : "CARRINHO VAZIO"}
               {cart.length > 0 && <span className="ml-2 text-etiqueta">{cart.length}</span>}
             </h2>
-            <ul className="pt-1">
-              {[...cart].reverse().map((row) => (
+            <ul className={`mt-1 overflow-y-auto overscroll-contain ${open ? "max-h-[36dvh]" : "max-h-34"}`}>
+              {cart.map((row) => (
                 <li key={row.id}>
                   <button
                     type="button"
@@ -95,7 +104,7 @@ export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) 
                     <span className="shrink-0 font-semibold">{quantityLabel(row.quantity, row.unit)}</span>
                   </button>
                   {open === row.id && (
-                    <div className="flex items-center gap-2 px-5 pb-3">
+                    <div ref={reveal} className="flex items-center gap-2 px-5 pb-3">
                       <button type="button" aria-label="Menos" disabled={round((row.quantity ?? 0) - stepFor(row.unit)) <= 0} onClick={() => change(row, -1)} className="flex size-12 items-center justify-center rounded-md border-2 border-white disabled:opacity-50">
                         <MinusIcon aria-hidden="true" className="size-5" />
                       </button>
@@ -179,6 +188,8 @@ export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) 
     </Tela>
   );
 }
+
+const reveal = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
 
 /** Com número, a etiqueta de gôndola. Sem número, o quadradinho amarelo de marcar. */
 function Falta({ missing, unit, wide }: { missing: number | null; unit: string | null; wide: boolean }) {
