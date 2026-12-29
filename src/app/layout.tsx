@@ -41,7 +41,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="pt-BR">
       <body>
-        <AquiProvider me={me && { id: me.id, name: me.name }} market={market}>{children}</AquiProvider>
+        <AquiProvider me={me && { id: me.id, name: me.name, nick: me.nick }} market={market}>{children}</AquiProvider>
         <ServiceWorker />
       </body>
     </html>

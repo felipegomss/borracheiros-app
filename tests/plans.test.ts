@@ -1,8 +1,9 @@
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
 import { addDays, clock, isDay, longDate, pickDay, shortTime, today, tripDays, until, weekday } from "@/lib/dates";
-import { events, meals, taskMembers, tasks } from "@/db/schema";
+import { events, meals, members, taskMembers, tasks } from "@/db/schema";
 import { listEvents, listMeals, listTasks } from "@/lib/plans";
 import { parseQuantity, quantityLabel } from "@/lib/units";
 import { join } from "./helpers";
@@ -62,8 +63,10 @@ describe("programação, cardápio e tarefas", () => {
   });
 
   it("tarefa pode ter várias pessoas, ou nenhuma", async () => {
-    const made = await db.insert(tasks).values([{ title: "Gelo" }, { title: "Louça" }]).returning();
+    const made = await db.insert(tasks).values([{ title: "Gelo", note: "Dois sacos\nO pessoal ajuda" }, { title: "Louça" }]).returning();
     await db.insert(taskMembers).values(ids.map((memberId) => ({ taskId: made[0]!.id, memberId })));
-    expect((await listTasks(db)).map((t) => [t.title, t.people.map((p) => p.name)])).toEqual([["Gelo", ["Ana", "Beto"]], ["Louça", []]]);
+    await db.update(members).set({ nick: "Betão" }).where(eq(members.id, ids[1]!));
+    expect((await listTasks(db))[0]!.notes).toEqual(["Dois sacos", "O pessoal ajuda"]);
+    expect((await listTasks(db)).map((t) => [t.title, t.people.map((p) => p.name)])).toEqual([["Gelo", ["Ana", "Betão"]], ["Louça", []]]);
   });
 });

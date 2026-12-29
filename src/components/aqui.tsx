@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import type { Market } from "@/lib/shopping";
 
-type Aqui = { me: { id: string; name: string } | null; market: Market | null };
+type Aqui = { me: { id: string; name: string; nick: string | null } | null; market: Market | null };
 
 const Contexto = createContext<Aqui>({ me: null, market: null });
 /** Quem está usando o app neste aparelho e a compra aberta hoje. */

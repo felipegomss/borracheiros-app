@@ -149,11 +149,6 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
     <Tela
       section="lista"
       nav={false}
-      top={
-        <Link href="/lista" className="-ml-2 inline-flex min-h-11 items-center gap-0.5 pr-3 font-bold text-secao">
-          <ChevronLeftIcon aria-hidden="true" className="size-5" />Lista
-        </Link>
-      }
       band={
         <>
           <section aria-label="No carrinho" className="pt-4">
@@ -226,6 +221,9 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
         </>
       }
     >
+      <Link href="/lista" className="ml-3 inline-flex min-h-11 items-center gap-0.5 pr-3 font-bold text-secao">
+        <ChevronLeftIcon aria-hidden="true" className="size-5" />Lista
+      </Link>
       <header className="flex items-end justify-between gap-4 px-5 pb-2">
         <div className="min-w-0">
           <h1 className="letreiro text-[3.75rem] text-secao">{shortDate(purchase.day)}</h1>

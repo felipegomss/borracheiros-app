@@ -19,16 +19,17 @@ type Props = {
   /** O que fica na faixa pintada do pé da parede: ações e o que já foi resolvido. */
   band?: React.ReactNode;
   nav?: boolean;
-  /** Canto de cima, ao lado do perfil. */
-  top?: React.ReactNode;
 };
 
 /** Parede branca, faixa pintada na cor da seção e rodapé escuro com as cinco seções. */
-export function Tela({ section, children, band, nav = true, top }: Props) {
+export function Tela({ section, children, band, nav = true }: Props) {
   return (
     <div data-secao={section} className="flex min-h-dvh flex-col">
       <div className="mx-auto w-full max-w-lg flex-1 pt-[env(safe-area-inset-top)] pb-6">
-        <div className="flex min-h-11 items-center px-5 pt-1">{top}<Perfil /></div>
+        <div className="flex items-center justify-between gap-4 px-5 pt-1">
+          <Link href="/" aria-label="Borracheiros, ir pra Hoje" className="letreiro flex min-h-11 shrink-0 items-center text-[1.375rem]">BORRACHEIROS</Link>
+          <Perfil />
+        </div>
         {children}
       </div>
       <footer className="na-tinta sticky bottom-0 z-10 text-white">

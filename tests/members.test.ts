@@ -31,6 +31,14 @@ describe("senha", () => {
     expect((await signInWith(db, beto, "praia1")).ok).toBe(false);
   });
 
+  it("acha a pessoa pelo apelido também", async () => {
+    await db.update(members).set({ nick: "Aninha" }).where(eq(members.id, ana));
+    expect((await findMember(db, " aninha "))?.id).toBe(ana);
+    expect((await findMember(db, "Ana"))?.id).toBe(ana);
+    await db.update(members).set({ nick: "Aninha" }).where(eq(members.id, beto));
+    expect(await findMember(db, "aninha")).toBeNull();
+  });
+
   it("trocar a própria senha pede a atual, mantém este aparelho e tira os outros", async () => {
     const phone = token(await createPassword(db, ana, "praia1"));
     const laptop = token(await signInWith(db, ana, "praia1"));

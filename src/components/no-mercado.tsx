@@ -6,7 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { ChevronRightIcon, CircleUserRoundIcon } from "lucide-react";
 import { finishPurchase, goShopping } from "@/app/lista/actions";
 import { leavePurchase } from "@/lib/fila";
-import { firstName } from "@/lib/nomes";
+import { shortName } from "@/lib/nomes";
 import { useAqui } from "./aqui";
 import { Atualizar } from "./atualizar";
 
@@ -16,9 +16,9 @@ export function Perfil() {
   const here = usePathname() === "/perfil";
   if (!me) return null;
   return (
-    <Link href="/perfil" aria-label={`Perfil de ${me.name}`} aria-current={here ? "page" : undefined} className="-mr-1 ml-auto flex min-h-11 min-w-0 items-center gap-2 px-1 font-bold">
+    <Link href="/perfil" aria-label={`Perfil de ${me.name}`} aria-current={here ? "page" : undefined} className="-mr-1 flex min-h-11 min-w-0 items-center gap-2 px-1 font-bold">
       <CircleUserRoundIcon aria-hidden="true" className="size-6 shrink-0 text-secao" />
-      <span className="truncate">{firstName(me.name)}</span>
+      <span className="truncate">{shortName(me)}</span>
     </Link>
   );
 }

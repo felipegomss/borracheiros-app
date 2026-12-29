@@ -9,7 +9,7 @@ import { getAudit, statement, type StatementLine } from "@/lib/audit";
 import { requireMember } from "@/lib/auth";
 import { shortDate } from "@/lib/dates";
 import { listMembers } from "@/lib/members";
-import { firstName } from "@/lib/nomes";
+import { shortName } from "@/lib/nomes";
 import { formatReais } from "@/lib/split";
 
 export const metadata: Metadata = { title: "Extrato" };
@@ -59,7 +59,7 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
           {[me, ...people.filter((p) => p.id !== me.id)].map((p) => (
             <li key={p.id} className="shrink-0">
               <Link href={`/contas/extrato?de=${p.id}`} replace scroll={false} aria-current={p.id === person.id ? "page" : undefined} className={`flex min-h-12 items-center rounded-xs px-3.5 font-bold ${p.id === person.id ? "bg-etiqueta" : ""}`}>
-                {p.id === me.id ? "Você" : people.filter((o) => firstName(o.name) === firstName(p.name)).length > 1 ? p.name : firstName(p.name)}
+                {p.id === me.id ? "Você" : people.filter((o) => shortName(o) === shortName(p)).length > 1 ? p.name : shortName(p)}
               </Link>
             </li>
           ))}

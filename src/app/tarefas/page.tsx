@@ -31,7 +31,8 @@ export default async function TasksPage() {
               <span className="block text-[1.375rem] leading-snug font-semibold break-words">
                 <span className={task.mine ? "pincelada font-bold" : ""}>{task.title}</span>
               </span>
-              {task.others && <span className="mt-1 block text-lg">{task.mine ? `com ${task.others}` : task.others}</span>}
+              {task.notes.map((note) => <span key={note} className="mt-1 block text-tinta-suave">{note}</span>)}
+              {task.others && <span className="mt-1 block text-lg font-semibold">{task.mine ? `com ${task.others}` : task.others}</span>}
             </span>
             {task.mine && <span className="shrink-0 rounded-xs bg-secao px-2.5 py-2 leading-none font-bold text-white">você</span>}
           </li>
@@ -47,6 +48,7 @@ export default async function TasksPage() {
           </ul>
         </section>
       )}
+      {all.length > 0 && <p className="letreiro px-5 pt-8 text-[clamp(2.5rem,13.5vw,4.25rem)] text-secao"><span className="pincelada">COLABORARÁS!</span></p>}
     </Tela>
   );
 }

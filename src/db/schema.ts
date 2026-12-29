@@ -9,6 +9,8 @@ export const members = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     name: text("name").notNull(),
+    /** Como o grupo chama, numa palavra só. Aparece onde o nome inteiro não faz falta; nas contas vai o nome. */
+    nick: text("nick"),
     /** Pode zerar a senha dos outros. */
     isAdmin: boolean("is_admin").notNull().default(false),
     /** Vazio = ainda não criou a senha, ou ela foi zerada. */
@@ -138,6 +140,8 @@ export const meals = pgTable("meals", {
 export const tasks = pgTable("tasks", {
   id: id(),
   title: text("title").notNull(),
+  /** Observações do cartaz, uma por linha. */
+  note: text("note"),
   createdBy: createdBy(),
   createdAt: createdAt(),
 });

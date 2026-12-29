@@ -14,10 +14,11 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 const visible = {
   id: members.id,
   name: members.name,
+  nick: members.nick,
   isAdmin: members.isAdmin,
   hasPassword: sql<boolean>`${members.passwordHash} is not null`,
 };
-export type Member = { id: string; name: string; isAdmin: boolean; hasPassword: boolean };
+export type Member = { id: string; name: string; nick: string | null; isAdmin: boolean; hasPassword: boolean };
 
 const WRONG = "Nome ou senha não batem. Confere e tenta de novo.";
 
@@ -29,14 +30,16 @@ export function listMembers(db: Db): Promise<Member[]> {
   return db.select(visible).from(members).orderBy(asc(members.name));
 }
 
-/** Acha pelo nome inteiro ou só pelo primeiro, sem ligar pra acento e maiúscula. Se der em duas pessoas, não escolhe. */
+/** Acha pelo nome inteiro, pelo apelido ou só pelo primeiro nome, sem ligar pra acento e maiúscula. Se der em duas pessoas, não escolhe. */
 export async function findMember(db: Db, typed: string): Promise<Member | null> {
   const wanted = plain(typed);
   if (!wanted) return null;
   const all = await listMembers(db);
   const exact = all.find((m) => plain(m.name) === wanted);
+  const nick = all.filter((m) => m.nick && plain(m.nick) === wanted);
   const first = all.filter((m) => plain(m.name).split(" ")[0] === wanted);
-  return exact ?? (first.length === 1 ? first[0]! : null);
+  const found = nick.length ? nick : first;
+  return exact ?? (found.length === 1 ? found[0]! : null);
 }
 
 async function newSession(db: Db, memberId: string): Promise<string> {

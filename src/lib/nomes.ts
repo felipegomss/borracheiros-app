@@ -1,3 +1,5 @@
+/** O apelido, ou o primeiro nome de quem não tem. */
+export const shortName = (person: { name: string; nick: string | null }) => person.nick ?? firstName(person.name);
 export const firstName = (name: string) => name.split(" ")[0]!;
 
 /** "Ana", "Ana e Beto", "Ana, Beto e Caio". */

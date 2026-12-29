@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "@/db";
 import { items, members, purchaseItems, purchasePeople, purchases } from "@/db/schema";
 import type { Day } from "./dates";
@@ -21,8 +21,11 @@ export type ListItem = {
   last: LastPick | null;
 };
 
+/** Na compra, cada um aparece pelo apelido. */
+const called = (who: { nick: AnyPgColumn; name: AnyPgColumn }) => sql<string>`coalesce(${who.nick}, ${who.name})`;
+
 /** `me` aparece como "você", nunca pelo nome. */
-const nameFor = (me: string) => sql<string>`case when ${members.id} = ${me} then 'você' else ${members.name} end`;
+const nameFor = (me: string) => sql<string>`case when ${members.id} = ${me} then 'você' else ${called(members)} end`;
 
 function pickedRows(db: Db, me: string, except?: string) {
   return db
@@ -61,7 +64,7 @@ const openToday = (db: Db, day: Day, me: string) =>
 /** Quem está no mercado agora, na ordem em que chegou. */
 const peopleIn = (db: Db, purchaseId: string) =>
   db
-    .select({ id: members.id, name: members.name, joinedAt: purchasePeople.joinedAt })
+    .select({ id: members.id, name: called(members), joinedAt: purchasePeople.joinedAt })
     .from(purchasePeople)
     .innerJoin(members, eq(members.id, purchasePeople.memberId))
     .where(and(eq(purchasePeople.purchaseId, purchaseId), isNull(purchasePeople.leftAt)))
@@ -126,8 +129,8 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
   const closer = alias(members, "closer");
   const [purchase] = await db
     .select({
-      id: purchases.id, day: purchases.day, closedAt: purchases.closedAt, ownerId: members.id, owner: members.name,
-      closedBy: sql<string | null>`case when ${purchases.closedBy} = ${me} then 'Você' else ${closer.name} end`,
+      id: purchases.id, day: purchases.day, closedAt: purchases.closedAt, ownerId: members.id, owner: called(members),
+      closedBy: sql<string | null>`case when ${purchases.closedBy} = ${me} then 'Você' else ${called(closer)} end`,
     })
     .from(purchases)
     .innerJoin(members, eq(members.id, purchases.memberId))
@@ -142,7 +145,7 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
     pickedRows(db, me, purchaseId),
     peopleIn(db, purchaseId),
     db
-      .select({ row: purchaseItems, who: members.name })
+      .select({ row: purchaseItems, who: called(members) })
       .from(purchaseItems)
       .innerJoin(members, eq(members.id, purchaseItems.memberId))
       .where(eq(purchaseItems.purchaseId, purchaseId))
