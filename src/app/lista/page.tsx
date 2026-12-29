@@ -7,8 +7,10 @@ import { Folha } from "@/components/folha";
 import { Acoes, Certo, Etiqueta, Tela } from "@/components/tela";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { listItems, type ListItem } from "@/lib/shopping";
+import { currentPurchase, listItems, type ListItem } from "@/lib/shopping";
 import { totalTaken } from "@/lib/shopping-ops";
+import { today } from "@/lib/dates";
+import { firstName, names } from "@/lib/nomes";
 import { amountLabel, quantityLabel, unitLabel } from "@/lib/units";
 import { goShopping, saveItem } from "./actions";
 
@@ -16,7 +18,7 @@ export const metadata: Metadata = { title: "Lista" };
 
 function whoTook(taken: ListItem["taken"], unit: string | null) {
   return [...new Set(taken.map((t) => t.name))]
-    .map((name) => `${name} pegou ${quantityLabel(totalTaken(taken.filter((t) => t.name === name)), unit)}`.trim())
+    .map((name) => `${firstName(name)} pegou ${quantityLabel(totalTaken(taken.filter((t) => t.name === name)), unit)}`.trim())
     .join(", ");
 }
 
@@ -61,7 +63,8 @@ function ItemRow({ item, numbers }: { item: ListItem; numbers: boolean }) {
 
 export default async function ListPage() {
   await requireMember();
-  const items = await listItems(await getDb());
+  const db = await getDb();
+  const [items, open] = await Promise.all([listItems(db), currentPurchase(db, today())]);
   const missing = items.filter((item) => item.missing !== 0);
   const done = items.filter((item) => item.missing === 0);
 
@@ -71,6 +74,8 @@ export default async function ListPage() {
     <Tela
       section="lista"
       band={
+        <>
+        {open && <p className="px-5 pt-3.5 font-semibold">{names(open.people)} no mercado agora.</p>}
         <Acoes>
           <Folha
             title="Novo item"
@@ -83,9 +88,10 @@ export default async function ListPage() {
             <CampoQuantidade />
           </Folha>
           <form action={goShopping} className="flex flex-1">
-            <button className="botao botao-cal flex-1">Vou ao mercado</button>
+            <button className="botao botao-cal flex-1">{open ? "Entrar na compra" : "Vou ao mercado"}</button>
           </form>
         </Acoes>
+        </>
       }
     >
       <Atualizar />

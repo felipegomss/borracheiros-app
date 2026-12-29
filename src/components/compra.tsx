@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
-import { MinusIcon, PlusIcon, Undo2Icon, XIcon } from "lucide-react";
-import { finishPurchase } from "@/app/lista/actions";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { ChevronLeftIcon, MinusIcon, PlusIcon, Undo2Icon, XIcon } from "lucide-react";
+import { continuePurchase, finishPurchase } from "@/app/lista/actions";
 import { shortDate } from "@/lib/dates";
+import { firstName, names } from "@/lib/nomes";
 import { stillMissing, totalTaken, type Snapshot, type SnapshotItem } from "@/lib/shopping-ops";
 import { amountLabel, parseQuantity, quantityLabel, round, stepFor, unitLabel, type Unit } from "@/lib/units";
 import { Campo, CampoQuantidade } from "./campos";
@@ -12,30 +13,65 @@ import { Folha, type FormState } from "./folha";
 import { Acoes, Certo, Etiqueta, Tela } from "./tela";
 import { useCompra } from "./use-compra";
 
-const whoElse = (item: SnapshotItem) =>
-  item.others.length ? [...new Set(item.others.map((o) => o.name))].join(" e ") + ` já pegou ${quantityLabel(totalTaken(item.others), item.unit)}`.trimEnd() : "";
+/** Repetição do dedo no mesmo lugar: a lista sobe depois do toque e o segundo pegaria o item de baixo. */
+const DOUBLE_TAP_MS = 300;
 
-export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) {
-  const { purchase, send, sync, waiting, online, gone } = useCompra(initial);
+const verb = (people: string[], one: string, many: string) => `${names(people)} ${people.length > 1 ? many : one}`;
+const unique = (people: string[]) => [...new Set(people)];
+
+/** "Beto pegou 2 kg", "Ana e Beto pegaram". Em compra passada, "já pegou". */
+const whoElse = (item: SnapshotItem) => {
+  if (item.others.length === 0) return "";
+  const past = item.others.every((o) => !o.here) ? "já " : "";
+  return `${verb(unique(item.others.map((o) => o.name)), `${past}pegou`, `${past}pegaram`)} ${quantityLabel(totalTaken(item.others), item.unit)}`.trimEnd();
+};
+/** No meu carrinho, o que importa é se outra pessoa pegou o mesmo agora. */
+const alsoTook = (item: SnapshotItem) => {
+  const here = unique(item.others.filter((o) => o.here).map((o) => o.name));
+  return here.length ? verb(here, "também pegou", "também pegaram") : "";
+};
+
+export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
+  const { purchase, send, sync, waiting, online, gone } = useCompra(initial, me);
   const [closing, startClosing] = useTransition();
+  const [sure, setSure] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   /** Ids na ordem em que entraram no carrinho, o último primeiro: errou o toque, o item está logo ali. */
   const [recent, setRecent] = useState<string[]>([]);
+  /** Itens que apareceram na lista. Se outra pessoa pega um deles, ele fica no lugar, riscado: nada pula debaixo do dedo. */
+  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const lastTap = useRef(0);
+
+  useEffect(() => {
+    // Voltando pro app a pessoa já vai se achar de novo; é a hora de arrumar a lista.
+    const tidy = () => document.visibilityState === "visible" && setShown(new Set());
+    document.addEventListener("visibilitychange", tidy);
+    return () => document.removeEventListener("visibilitychange", tidy);
+  }, []);
 
   const undecided = purchase.items.filter((item) => !item.mark);
   const toGet = undecided.filter((item) => stillMissing(item) !== 0);
+  if (toGet.some((item) => !shown.has(item.id))) setShown(new Set([...shown, ...toGet.map((item) => item.id)]));
   const covered = undecided.filter((item) => stillMissing(item) === 0);
   const numbers = toGet.some((item) => stillMissing(item) !== null);
   const skipped = purchase.items.filter((item) => item.mark?.status === "skipped");
+  const stays = (item: SnapshotItem) => shown.has(item.id) && (item.mark ? item.mark.status === "skipped" && item.mark.by !== null : stillMissing(item) === 0);
+  const rows = purchase.items.filter((item) => toGet.includes(item) || stays(item));
+  const theirExtras = purchase.extras.filter((e) => e.by !== null);
   const cart = [
     ...purchase.items.flatMap((item) => item.mark?.status === "picked"
-      ? [{ id: item.id, name: item.name, unit: item.unit, quantity: item.mark.quantity, note: whoElse(item), extra: false }]
+      ? [{ id: item.id, name: item.name, unit: item.unit, quantity: item.mark.quantity, note: alsoTook(item), extra: false }]
       : []),
-    ...purchase.extras.map((e) => ({ ...e, note: "fora da lista", extra: true })),
+    ...purchase.extras.filter((e) => e.by === null).map((e) => ({ ...e, note: "fora da lista", extra: true })),
   ].reverse();
   const order = (id: string) => (recent.includes(id) ? recent.indexOf(id) : recent.length);
   cart.sort((a, b) => order(a.id) - order(b.id));
   const onTop = (id: string) => setRecent((ids) => [id, ...ids.filter((other) => other !== id)]);
+
+  const tap = (item: SnapshotItem, time: number) => {
+    if (time - lastTap.current > DOUBLE_TAP_MS) pick(item);
+    lastTap.current = time;
+  };
 
   const pick = (item: SnapshotItem) => {
     onTop(item.id);
@@ -66,12 +102,35 @@ export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) 
       if (await sync()) await finishPurchase(purchase.id);
     });
 
-  if (gone) {
+  if (gone !== "nunca") {
     return (
       <Tela section="lista">
-        <h1 className="letreiro px-5 pt-5 text-[2.5rem] text-secao">COMPRA NÃO ENCONTRADA</h1>
-        <p className="px-5 pt-3 text-lg">Ela foi descartada ou você saiu do grupo neste aparelho.</p>
-        <p className="px-5 pt-4"><Link href="/lista" className="font-bold text-secao underline underline-offset-4">Voltar pra lista</Link></p>
+        <h1 className="letreiro px-5 pt-5 text-[2.5rem] text-secao">{gone === "saiu" ? "ENTRA DE NOVO" : "COMPRA NÃO ENCONTRADA"}</h1>
+        <p className="px-5 pt-3 text-lg">{gone === "saiu" ? "Você saiu do app neste aparelho. O que já marcou está guardado e sobe quando você entrar." : "Ela não existe mais."}</p>
+        <p className="px-5 pt-4"><Link href={gone === "saiu" ? "/" : "/lista"} className="font-bold text-secao underline underline-offset-4">{gone === "saiu" ? "Entrar" : "Voltar pra lista"}</Link></p>
+      </Tela>
+    );
+  }
+
+  if (purchase.closed && !closing) {
+    return (
+      <Tela
+        section="lista"
+        band={
+          <Acoes>
+            <form action={continuePurchase}>
+              <input type="hidden" name="id" value={purchase.id} />
+              <button className="botao botao-vazado">Reabrir</button>
+            </form>
+            <Link href="/compras" className="botao botao-cal flex-1">Ver o que veio</Link>
+          </Acoes>
+        }
+      >
+        <h1 className="letreiro px-5 pt-5 text-[2.75rem] text-secao">COMPRA FECHADA</h1>
+        <p className="px-5 pt-3 text-lg">
+          {purchase.closedBy ? `${firstName(purchase.closedBy)} fechou.` : "Alguém fechou."}{" "}
+          {waiting ? "Falta subir o que você marcou sem sinal. Vai entrar nesta compra mesmo assim." : "O que você pegou está guardado."}
+        </p>
       </Tela>
     );
   }
@@ -139,50 +198,82 @@ export function Compra({ initial, mine }: { initial: Snapshot; mine: boolean }) 
               <Campo label="O que você pegou" name="nome" required maxLength={60} autoFocus autoComplete="off" />
               <CampoQuantidade />
             </Folha>
-            <button type="button" onClick={close} disabled={closing} className="botao botao-cal flex-1">
-              {closing ? "Fechando…" : "Fechar compra"}
+            <button
+              type="button"
+              onClick={() => (purchase.others.length && !sure ? setSure(true) : close())}
+              onBlur={() => setSure(false)}
+              disabled={closing}
+              className="botao botao-cal flex-1"
+            >
+              {closing ? "Fechando…" : sure ? "Fechar pra todos?" : "Fechar compra"}
             </button>
           </Acoes>
         </>
       }
     >
-      <header className="flex items-end justify-between gap-4 px-5 pt-4 pb-2">
+      <Link href="/lista" className="ml-3 inline-flex min-h-11 items-center gap-0.5 pr-3 font-bold text-secao">
+        <ChevronLeftIcon aria-hidden="true" className="size-5" />Sair sem fechar
+      </Link>
+      <header className="flex items-end justify-between gap-4 px-5 pb-2">
         <div className="min-w-0">
-          <p className="truncate font-semibold">{mine ? "Sua compra" : `Compra de ${purchase.owner.name}`}</p>
-          <h1 className="letreiro mt-1 text-[3.75rem] text-secao">{shortDate(purchase.day)}</h1>
+          <h1 className="letreiro text-[3.75rem] text-secao">{shortDate(purchase.day)}</h1>
+          <p className="mt-1 font-semibold">{purchase.others.length ? `Você, ${names(purchase.others)}` : "Quem entrar marca aqui junto com você."}</p>
         </div>
-        <p className="letreiro pb-1.5 text-2xl text-secao">{toGet.length ? `${toGet.length === 1 ? "FALTA" : "FALTAM"} ${toGet.length}` : "TUDO PEGO"}</p>
+        <p className="letreiro shrink-0 pb-1.5 text-2xl text-secao">{toGet.length ? `${toGet.length === 1 ? "FALTA" : "FALTAM"} ${toGet.length}` : "TUDO PEGO"}</p>
       </header>
       <p role="status" className="px-5 text-sm font-semibold text-tinta-suave empty:hidden">
         {!online && (waiting ? `Sem sinal. ${waiting === 1 ? "1 marca guardada" : `${waiting} marcas guardadas`} aqui, sobe quando voltar.` : "Sem sinal. Pode continuar marcando.")}
       </p>
 
       <ul>
-        {toGet.map((item) => (
-          <li key={item.id} className="flex">
-            <button type="button" aria-label={`Peguei ${item.name}`} onClick={() => pick(item)} className={`flex ${numbers ? "min-h-16.5" : "min-h-14"} min-w-0 flex-1 items-center gap-3.5 pl-5 text-left active:bg-linha/40`}>
-              <Falta missing={stillMissing(item)} unit={item.unit} wide={numbers} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-xl leading-tight font-semibold break-words">{item.name}</span>
-                {item.others.length > 0 && <span className="block text-sm text-tinta-suave">{whoElse(item)}</span>}
+        {rows.map((item) => {
+          const taken = !toGet.includes(item);
+          const out = item.mark?.status === "skipped";
+          const height = numbers ? "min-h-16.5" : "min-h-14";
+          return taken ? (
+            <li key={item.id} className="flex items-center pr-3 pl-5 text-tinta-suave">
+              <span className={`flex ${height} min-w-0 flex-1 items-center gap-3.5`}>
+                <span className={`flex shrink-0 justify-center ${numbers ? "w-16.5" : "w-7.5"}`}>
+                  {out ? <XIcon aria-hidden="true" className="size-6" /> : <Certo className="text-secao" />}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xl leading-tight font-semibold break-words line-through decoration-2">{item.name}</span>
+                  <span className="block text-sm">{out ? `${firstName(item.mark!.by!)} tirou da compra` : whoElse(item)}</span>
+                </span>
               </span>
-            </button>
-            <button type="button" aria-label={`Tirar ${item.name} desta compra`} onClick={() => send({ kind: "mark", itemId: item.id, status: "skipped", quantity: stillMissing(item) })} className="flex w-14 items-center justify-center text-tinta-suave">
-              <XIcon aria-hidden="true" className="size-5" />
-            </button>
-          </li>
-        ))}
+              <button type="button" aria-label={`${out ? "Voltar" : "Pegar mais"}: ${item.name}`} onClick={() => (out ? send({ kind: "unmark", itemId: item.id }) : pick(item))} className="min-h-12 shrink-0 px-2 font-bold text-secao">
+                {out ? "Voltar" : "Pegar mais"}
+              </button>
+            </li>
+          ) : (
+            <li key={item.id} className="flex">
+              <button type="button" aria-label={`Peguei ${item.name}`} onClick={(e) => tap(item, e.timeStamp)} className={`flex ${height} min-w-0 flex-1 items-center gap-3.5 pl-5 text-left active:bg-linha/40`}>
+                <Falta missing={stillMissing(item)} unit={item.unit} wide={numbers} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xl leading-tight font-semibold break-words">{item.name}</span>
+                  {item.others.length > 0 && <span className="block text-sm text-tinta-suave">{whoElse(item)}</span>}
+                </span>
+              </button>
+              <button type="button" aria-label={`Tirar ${item.name} desta compra`} onClick={() => send({ kind: "mark", itemId: item.id, status: "skipped", quantity: stillMissing(item) || null })} className="flex w-14 items-center justify-center text-tinta-suave">
+                <XIcon aria-hidden="true" className="size-5" />
+              </button>
+            </li>
+          );
+        })}
       </ul>
       {purchase.items.length === 0 && <p className="px-5 py-4 text-lg">A lista do grupo está vazia. O que você pegar entra em <strong>Fora da lista</strong>.</p>}
 
-      <Dobra title="Os outros já pegaram" count={covered.length}>
-        {covered.map((item) => (
+      <Dobra title="Os outros já pegaram" count={covered.filter((item) => !stays(item)).length + theirExtras.length}>
+        {covered.filter((item) => !stays(item)).map((item) => (
           <Linha key={item.id} name={item.name} note={whoElse(item)} action="Pegar mais" onClick={() => pick(item)} />
         ))}
+        {theirExtras.map((e) => (
+          <Linha key={e.id} name={e.name} note={`${firstName(e.by!)} pegou ${quantityLabel(e.quantity, e.unit)}`.trimEnd() + ", fora da lista"} />
+        ))}
       </Dobra>
-      <Dobra title="Tirados desta compra" count={skipped.length}>
-        {skipped.map((item) => (
-          <Linha key={item.id} name={item.name} action="Voltar" onClick={() => send({ kind: "unmark", itemId: item.id })} />
+      <Dobra title="Tirados desta compra" count={skipped.filter((item) => !stays(item)).length}>
+        {skipped.filter((item) => !stays(item)).map((item) => (
+          <Linha key={item.id} name={item.name} note={item.mark?.by ? `${firstName(item.mark.by)} tirou` : ""} action="Voltar" onClick={() => send({ kind: "unmark", itemId: item.id })} />
         ))}
       </Dobra>
     </Tela>
@@ -211,14 +302,14 @@ function Dobra({ title, count, children }: { title: string; count: number; child
   );
 }
 
-function Linha({ name, note, action, onClick }: { name: string; note?: string; action: string; onClick: () => void }) {
+function Linha({ name, note, action, onClick }: { name: string; note?: string; action?: string; onClick?: () => void }) {
   return (
     <li className="flex min-h-13 items-center justify-between gap-3">
       <span className="min-w-0">
         <span className="block font-semibold break-words">{name}</span>
         {note && <span className="block text-sm text-tinta-suave">{note}</span>}
       </span>
-      <button type="button" aria-label={`${action}: ${name}`} onClick={onClick} className="min-h-12 shrink-0 px-1 font-bold text-secao">{action}</button>
+      {action && <button type="button" aria-label={`${action}: ${name}`} onClick={onClick} className="min-h-12 shrink-0 px-1 font-bold text-secao">{action}</button>}
     </li>
   );
 }

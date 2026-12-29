@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Compra" };
 export default async function PurchasePage({ params }: { params: Promise<{ id: string }> }) {
   const me = await requireMember();
   const { id } = await params;
-  const snapshot = z.uuid().safeParse(id).success ? await getSnapshot(await getDb(), id) : null;
-  if (!snapshot || snapshot.closed) redirect("/compras");
-  return <Compra key={snapshot.id} initial={snapshot} mine={snapshot.owner.id === me.id} />;
+  const snapshot = z.uuid().safeParse(id).success ? await getSnapshot(await getDb(), id, me.id) : null;
+  if (!snapshot) redirect("/compras");
+  return <Compra key={snapshot.id} initial={snapshot} me={me.id} />;
 }

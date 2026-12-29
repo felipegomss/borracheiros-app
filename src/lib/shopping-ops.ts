@@ -5,8 +5,13 @@ import { round, UNITS } from "./units";
 export type Snapshot = {
   id: string;
   day: string;
+  /** Hora do servidor, pra saber qual cópia é a mais nova. */
+  at: number;
   owner: { id: string; name: string };
+  /** Quem mais já marcou algo nesta compra. */
+  others: string[];
   closed: boolean;
+  closedBy: string | null;
   items: SnapshotItem[];
   extras: Extra[];
 };
@@ -17,12 +22,14 @@ export type SnapshotItem = {
   unit: string | null;
   /** Quanto o grupo precisa ao todo, se alguém disse. */
   quantity: number | null;
-  /** O que já veio nas outras compras. */
-  others: { name: string; quantity: number | null }[];
-  mark: { status: "picked" | "skipped"; quantity: number | null } | null;
+  /** O que os outros pegaram. `here`: nesta mesma compra. */
+  others: { name: string; quantity: number | null; here: boolean }[];
+  /** O que eu peguei, ou tirado da compra (por alguém, ou por mim quando `by` é null). */
+  mark: { status: "picked" | "skipped"; quantity: number | null; by: string | null } | null;
 };
 
-export type Extra = { id: string; name: string; quantity: number | null; unit: string | null };
+/** `by`: quem pegou, quando não fui eu. */
+export type Extra = { id: string; name: string; quantity: number | null; unit: string | null; by: string | null };
 
 const quantity = z.number().positive().max(9999).transform(round).refine((value) => value > 0).nullable();
 
@@ -43,11 +50,16 @@ export function applyOps(snapshot: Snapshot, ops: Op[]): Snapshot {
     switch (op.kind) {
       case "mark":
       case "unmark": {
-        const mark = op.kind === "mark" ? { status: op.status, quantity: op.quantity } : null;
-        return { ...state, items: state.items.map((item) => (item.id === op.itemId ? { ...item, mark } : item)) };
+        const next = (item: SnapshotItem) => {
+          if (op.kind === "unmark") return null;
+          // Se alguém já pegou, tirar da compra não vale: o item está no carrinho.
+          if (op.status === "skipped" && item.others.some((o) => o.here)) return null;
+          return { status: op.status, quantity: op.quantity, by: null };
+        };
+        return { ...state, items: state.items.map((item) => (item.id === op.itemId ? { ...item, mark: next(item) } : item)) };
       }
       case "extra": {
-        const extra = { id: op.id, name: op.name, quantity: op.quantity, unit: op.unit };
+        const extra = { id: op.id, name: op.name, quantity: op.quantity, unit: op.unit, by: null };
         const known = state.extras.some((e) => e.id === op.id);
         return {
           ...state,

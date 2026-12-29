@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
 import {
-  addItem, addItems, archiveItem, closePurchase, editItem, getSnapshot, listItems, listPurchases, openPurchase, reopenPurchase, saveOps,
+  addItem, addItems, archiveItem, closePurchase, currentPurchase, editItem, getSnapshot, listItems, listPurchases, openPurchase, reopenPurchase, saveOps,
 } from "@/lib/shopping";
 import { applyOps, enqueue, missingAmount, type Op, stillMissing } from "@/lib/shopping-ops";
 import { join } from "./helpers";
@@ -11,6 +11,7 @@ import { join } from "./helpers";
 let db: Db;
 let caio: string;
 let duda: string;
+let edu: string;
 let agua: string;
 let gelo: string;
 const DAY = "2026-12-30";
@@ -20,13 +21,14 @@ async function add(name: string, quantity: number, unit: string) {
   if (!r.ok) throw new Error(r.error);
   return r.value;
 }
-const pick = (itemId: string, quantity: number): Op => ({ kind: "mark", itemId, status: "picked", quantity });
+const seen = async (purchase: string, who: string, item: string) => (await getSnapshot(db, purchase, who))!.items.find((i) => i.id === item)!;
+const pick = (itemId: string, quantity: number | null): Op => ({ kind: "mark", itemId, status: "picked", quantity });
 const skip = (itemId: string): Op => ({ kind: "mark", itemId, status: "skipped", quantity: 1 });
 const missing = async (id: string) => (await listItems(db)).find((i) => i.id === id)?.missing;
 
 beforeEach(async () => {
   db = await createLocalDb();
-  [caio, duda] = (await join(db, "Caio", "Duda")) as [string, string];
+  [caio, duda, edu] = (await join(db, "Caio", "Duda", "Edu")) as [string, string, string];
   agua = await add("Água", 12, "garrafa");
   gelo = await add("Gelo", 1.5, "kg");
 });
@@ -52,12 +54,11 @@ describe("itens sem quantidade", () => {
     await addItems(db, caio, ["Arroz", "Pão"]);
     const arroz = (await listItems(db)).find((i) => i.name === "Arroz")!;
     expect(arroz.missing).toBeNull();
-    const [mine, hers] = [await openPurchase(db, caio, DAY), await openPurchase(db, duda, DAY)];
-    await saveOps(db, mine, [{ kind: "mark", itemId: arroz.id, status: "picked", quantity: null }]);
+    const id = await openPurchase(db, caio, DAY);
+    await saveOps(db, id, caio, [pick(arroz.id, null)]);
     expect(await missing(arroz.id)).toBe(0);
-    const seen = (await getSnapshot(db, hers))!.items.find((i) => i.id === arroz.id)!;
-    expect(seen.others).toEqual([{ name: "Caio", quantity: null }]);
-    await saveOps(db, mine, [pick(arroz.id, 2)]);
+    expect((await seen(id, duda, arroz.id)).others).toEqual([{ name: "Caio", quantity: null, here: true }]);
+    await saveOps(db, id, caio, [pick(arroz.id, 2)]);
     expect((await listItems(db)).find((i) => i.id === arroz.id)!.taken).toEqual([{ name: "Caio", quantity: 2, day: DAY }]);
   });
 
@@ -71,88 +72,127 @@ describe("itens sem quantidade", () => {
 });
 
 describe("compra", () => {
-  it("puxa a lista inteira, e duas pessoas veem o que a outra pegou", async () => {
-    const [mine, hers] = [await openPurchase(db, caio, DAY), await openPurchase(db, duda, DAY)];
-    expect((await getSnapshot(db, mine))!.items.map((i) => i.name)).toEqual(["Água", "Gelo"]);
-    await saveOps(db, hers, [pick(agua, 8)]);
-    const item = (await getSnapshot(db, mine))!.items.find((i) => i.id === agua)!;
-    expect(item.others).toEqual([{ name: "Duda", quantity: 8 }]);
-    expect(stillMissing(item)).toBe(4);
-    await saveOps(db, mine, [pick(agua, 6)]);
-    expect(await missing(agua)).toBe(0);
+  it("quem chega depois entra na mesma compra, mesmo chegando junto", async () => {
+    const ids = await Promise.all([caio, duda, edu].map((who) => openPurchase(db, who, DAY)));
+    expect(new Set(ids).size).toBe(1);
+    expect((await currentPurchase(db, DAY))!.people).toHaveLength(1);
+    const other = await openPurchase(db, duda, DAY, true);
+    expect(other).not.toBe(ids[0]);
   });
 
-  it("tirar um item vale só pra aquela compra", async () => {
-    const [mine, hers] = [await openPurchase(db, caio, DAY), await openPurchase(db, duda, DAY)];
-    await saveOps(db, mine, [skip(gelo)]);
-    expect((await getSnapshot(db, mine))!.items.find((i) => i.id === gelo)!.mark?.status).toBe("skipped");
-    expect((await getSnapshot(db, hers))!.items.find((i) => i.id === gelo)!.mark).toBeNull();
+  it("cada um vê o que é seu e o que é dos outros", async () => {
+    const id = await openPurchase(db, caio, DAY);
+    await saveOps(db, id, duda, [pick(agua, 8)]);
+    expect(await seen(id, caio, agua)).toMatchObject({ others: [{ name: "Duda", quantity: 8, here: true }], mark: null });
+    expect(await seen(id, duda, agua)).toMatchObject({ others: [], mark: { status: "picked", quantity: 8, by: null } });
+    expect(stillMissing(await seen(id, caio, agua))).toBe(4);
+    await saveOps(db, id, caio, [pick(agua, 4)]);
+    expect(await missing(agua)).toBe(0);
+    expect((await getSnapshot(db, id, edu))!.others).toEqual(["Duda", "Caio"]);
+  });
+
+  it("dois tocando no mesmo item ao mesmo tempo: os dois ficam, e devolver um não mexe no outro", async () => {
+    const id = await openPurchase(db, caio, DAY);
+    await Promise.all([caio, duda].map((who) => saveOps(db, id, who, [pick(gelo, 1.5)])));
+    expect((await seen(id, caio, gelo))).toMatchObject({ others: [{ name: "Duda" }], mark: { status: "picked" } });
+    await saveOps(db, id, caio, [{ kind: "unmark", itemId: gelo }]);
+    expect(await seen(id, duda, gelo)).toMatchObject({ others: [], mark: { status: "picked", quantity: 1.5 } });
+    expect(await missing(gelo)).toBe(0);
+  });
+
+  it("tirar vale pra todos na compra, e qualquer um volta atrás; a lista base não muda", async () => {
+    const id = await openPurchase(db, caio, DAY);
+    await saveOps(db, id, caio, [skip(gelo)]);
+    expect((await seen(id, duda, gelo)).mark).toMatchObject({ status: "skipped", by: "Caio" });
     expect(await missing(gelo)).toBe(1.5);
+    await saveOps(db, id, duda, [{ kind: "unmark", itemId: gelo }]);
+    expect((await seen(id, caio, gelo)).mark).toBeNull();
+  });
+
+  it("tirar atrasado não apaga o que alguém já pegou", async () => {
+    const id = await openPurchase(db, caio, DAY);
+    await saveOps(db, id, duda, [pick(gelo, 1)]);
+    await saveOps(db, id, caio, [skip(gelo)]);
+    expect(await seen(id, caio, gelo)).toMatchObject({ others: [{ name: "Duda", quantity: 1 }], mark: null });
+    await saveOps(db, id, caio, [skip(agua)]);
+    await saveOps(db, id, duda, [pick(agua, 2)]);
+    expect((await seen(id, caio, agua)).others).toMatchObject([{ name: "Duda", quantity: 2 }]);
   });
 
   it("repetir a mesma marca por causa de sinal ruim não soma duas vezes", async () => {
     const id = await openPurchase(db, caio, DAY);
     const extra: Op = { kind: "extra", id: randomUUID(), name: "Farofa", quantity: 2, unit: "pacote" };
     const ops = [pick(agua, 5), extra];
-    await saveOps(db, id, ops);
-    await saveOps(db, id, ops);
+    await saveOps(db, id, caio, ops);
+    await saveOps(db, id, caio, ops);
     expect(await missing(agua)).toBe(7);
-    expect((await getSnapshot(db, id))!.extras).toEqual([{ id: extra.id, name: "Farofa", quantity: 2, unit: "pacote" }]);
+    expect((await getSnapshot(db, id, caio))!.extras).toEqual([{ id: extra.id, name: "Farofa", quantity: 2, unit: "pacote", by: null }]);
+    expect((await getSnapshot(db, id, duda))!.extras[0]!.by).toBe("Caio");
   });
 
-  it("ninguém mexe no item de fora de outra compra", async () => {
-    const [mine, hers] = [await openPurchase(db, caio, DAY), await openPurchase(db, duda, DAY)];
-    const id = randomUUID();
-    await saveOps(db, mine, [{ kind: "extra", id, name: "Farofa", quantity: 2, unit: "pacote" }]);
-    await saveOps(db, hers, [{ kind: "extra", id, name: "Outra", quantity: 9, unit: "un" }, { kind: "dropExtra", id }]);
-    expect((await getSnapshot(db, mine))!.extras[0]).toMatchObject({ name: "Farofa", quantity: 2 });
-  });
-
-  it("duas compras no mesmo dia ficam separadas, e tocar duas vezes não abre duas", async () => {
-    const first = await openPurchase(db, caio, DAY);
-    expect(await openPurchase(db, caio, DAY)).toBe(first);
-    await saveOps(db, first, [pick(agua, 1), skip(gelo)]);
-    expect(await closePurchase(db, first)).toBe("closed");
-    const second = await openPurchase(db, caio, DAY);
-    expect(second).not.toBe(first);
-    await saveOps(db, second, [{ kind: "extra", id: randomUUID(), name: "Isqueiro", quantity: 1, unit: "un" }]);
-    await closePurchase(db, second);
-    const all = await listPurchases(db);
-    expect(all.map((p) => [p.picked.length, p.extras.length, p.skipped])).toEqual([[0, 1, 0], [1, 0, 1]]);
-  });
-
-  it("compra sem nada pego não fica guardada", async () => {
+  it("ninguém mexe no item de fora de outra pessoa", async () => {
     const id = await openPurchase(db, caio, DAY);
-    await saveOps(db, id, [skip(agua)]);
-    expect(await closePurchase(db, id)).toBe("discarded");
+    const extra = randomUUID();
+    await saveOps(db, id, caio, [{ kind: "extra", id: extra, name: "Farofa", quantity: 2, unit: "pacote" }]);
+    await saveOps(db, id, duda, [{ kind: "extra", id: extra, name: "Outra", quantity: 9, unit: "un" }, { kind: "dropExtra", id: extra }]);
+    expect((await getSnapshot(db, id, caio))!.extras[0]).toMatchObject({ name: "Farofa", quantity: 2 });
+  });
+
+  it("fechar não perde a marca que outra pessoa fez sem sinal, nem numa compra vazia", async () => {
+    const id = await openPurchase(db, caio, DAY);
+    await saveOps(db, id, caio, [skip(agua)]);
+    await closePurchase(db, id, caio);
     expect(await listPurchases(db)).toEqual([]);
-    expect(await saveOps(db, id, [pick(agua, 1)])).toBe(false);
-    expect(await getSnapshot(db, id)).toBeNull();
+    expect(await saveOps(db, id, duda, [pick(agua, 1)])).toBe(true);
+    expect((await listPurchases(db))[0]).toMatchObject({ closed: true, people: ["Duda"], picked: [{ name: "Água", who: "Duda" }] });
+    expect(await getSnapshot(db, id, duda)).toMatchObject({ closed: true, closedBy: "Caio" });
+    await closePurchase(db, id, duda);
+    expect((await getSnapshot(db, id, duda))!.closedBy).toBe("Caio");
+  });
+
+  it("duas compras no mesmo dia ficam separadas, e a esquecida de ontem não puxa ninguém", async () => {
+    const first = await openPurchase(db, caio, DAY);
+    await saveOps(db, first, caio, [pick(agua, 1), skip(gelo)]);
+    await closePurchase(db, first, caio);
+    const second = await openPurchase(db, duda, DAY);
+    expect(second).not.toBe(first);
+    await saveOps(db, second, duda, [{ kind: "extra", id: randomUUID(), name: "Isqueiro", quantity: 1, unit: "un" }]);
+    expect(await seen(second, caio, agua)).toMatchObject({ others: [{ name: "Caio", quantity: 1, here: false }] });
+    const third = await openPurchase(db, caio, "2026-12-31");
+    expect(third).not.toBe(second);
+    const all = await listPurchases(db);
+    expect(all.map((p) => [p.closed, p.picked.length, p.extras.length, p.skipped])).toEqual([[false, 0, 0, 0], [true, 0, 1, 0], [true, 1, 0, 1]]);
   });
 
   it("mudar ou tirar da lista base não reescreve a compra guardada", async () => {
     const id = await openPurchase(db, caio, DAY);
-    await saveOps(db, id, [pick(agua, 5)]);
-    await closePurchase(db, id);
+    await saveOps(db, id, caio, [pick(agua, 5)]);
+    await saveOps(db, id, duda, [pick(agua, 1)]);
+    await closePurchase(db, id, caio);
     await editItem(db, agua, { name: "Água com gás", quantity: 3, unit: "caixa" });
     await archiveItem(db, agua);
-    expect((await listPurchases(db))[0]!.picked[0]).toMatchObject({ name: "Água", quantity: 5, unit: "garrafa" });
+    expect((await listPurchases(db))[0]!.picked[0]).toMatchObject({ name: "Água", quantity: 5, unit: "garrafa", who: "Caio" });
     await reopenPurchase(db, id);
-    expect((await getSnapshot(db, id))!.items.find((i) => i.id === agua)!.mark).toEqual({ status: "picked", quantity: 5 });
+    const after = (await getSnapshot(db, id, caio))!.items.filter((i) => i.id === agua);
+    expect(after).toHaveLength(1);
+    expect(after[0]!.mark).toEqual({ status: "picked", quantity: 5, by: null });
   });
 
   it("a tela mostra na hora o mesmo que o servidor vai responder", async () => {
     const id = await openPurchase(db, caio, DAY);
-    const before = (await getSnapshot(db, id))!;
+    await saveOps(db, id, duda, [pick(gelo, 1)]);
+    const before = (await getSnapshot(db, id, caio))!;
     const extra = randomUUID();
     const ops: Op[] = [
       pick(agua, 3), skip(gelo), { kind: "extra", id: extra, name: "Farofa", quantity: 1, unit: "pacote" },
-      pick(agua, 4), { kind: "unmark", itemId: gelo }, pick(gelo, 0.5),
+      pick(agua, 4), { kind: "unmark", itemId: gelo }, pick(gelo, 0.5), skip(gelo),
       { kind: "extra", id: extra, name: "Farofa", quantity: 3, unit: "pacote" },
     ];
-    await saveOps(db, id, ops);
-    expect(applyOps(before, ops)).toEqual(await getSnapshot(db, id));
-    expect(applyOps(before, ops.reduce<Op[]>((q, op) => enqueue(q, op), []))).toEqual(await getSnapshot(db, id));
+    await saveOps(db, id, caio, ops);
+    const { at, ...after } = (await getSnapshot(db, id, caio))!;
+    expect(applyOps(before, ops)).toMatchObject(after);
+    expect(applyOps(before, ops.reduce<Op[]>((q, op) => enqueue(q, op), []))).toMatchObject(after);
+    expect(at).toBeGreaterThanOrEqual(before.at);
   });
 
   it("a fila guarda só a última decisão, sem mexer no que já está subindo", () => {

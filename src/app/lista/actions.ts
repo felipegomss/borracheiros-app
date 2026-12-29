@@ -43,16 +43,19 @@ export async function saveItem(_prev: FormState, form: FormData): Promise<FormSt
   return { ok: true };
 }
 
-export async function goShopping(): Promise<void> {
+/** Entra na compra que já está aberta hoje, ou abre uma. */
+export async function goShopping(form: FormData): Promise<void> {
   const me = await requireMember();
-  redirect(`/compras/${await openPurchase(await getDb(), me.id, today())}`);
+  const id = await openPurchase(await getDb(), me.id, today(), form.has("separada"));
+  revalidatePath("/", "layout");
+  redirect(`/compras/${id}`);
 }
 
 export async function finishPurchase(id: string): Promise<void> {
-  await requireMember();
-  const result = z.uuid().safeParse(id).success ? await closePurchase(await getDb(), id) : "discarded";
+  const me = await requireMember();
+  if (z.uuid().safeParse(id).success) await closePurchase(await getDb(), id, me.id);
   revalidatePath("/", "layout");
-  redirect(result === "closed" ? "/compras" : "/lista");
+  redirect("/compras");
 }
 
 export async function continuePurchase(form: FormData): Promise<void> {

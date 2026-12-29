@@ -7,16 +7,17 @@ import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
 import { shortDate } from "@/lib/dates";
 import { listPurchases, type PurchaseSummary } from "@/lib/shopping";
+import { firstName, names } from "@/lib/nomes";
 import { quantityLabel } from "@/lib/units";
 
 export const metadata: Metadata = { title: "Compras" };
 
-const Rows = ({ rows }: { rows: PurchaseSummary["picked"] }) => (
+const Rows = ({ rows, who }: { rows: PurchaseSummary["picked"]; who: boolean }) => (
   <ul className="pb-1">
     {rows.map((row) => (
       <li key={row.id} className="flex justify-between gap-4 py-1.5">
         <span className="min-w-0 break-words">{row.name}</span>
-        <span className="shrink-0">{quantityLabel(row.quantity, row.unit)}</span>
+        <span className="shrink-0 text-tinta-suave">{[quantityLabel(row.quantity, row.unit), who && firstName(row.who)].filter(Boolean).join(", ")}</span>
       </li>
     ))}
   </ul>
@@ -35,15 +36,15 @@ function Purchase({ purchase, first }: { purchase: PurchaseSummary; first: boole
         <summary className="block py-4">
           <span className="flex items-baseline justify-between gap-4">
             <span className="letreiro text-[2.125rem] text-secao">{shortDate(purchase.day)}</span>
-            <span className="min-w-0 truncate text-lg font-semibold">{purchase.owner}</span>
+            <span className="min-w-0 truncate text-lg font-semibold">{names(purchase.people)}</span>
           </span>
           <span className="mt-1.5 block text-[0.9375rem] text-tinta-suave">{purchase.closed ? summary : `Comprando agora. ${summary}`}</span>
         </summary>
-        <Rows rows={purchase.picked} />
+        <Rows rows={purchase.picked} who={purchase.people.length > 1} />
         {purchase.extras.length > 0 && (
           <>
             <h2 className="pt-1 font-bold text-secao">Fora da lista</h2>
-            <Rows rows={purchase.extras} />
+            <Rows rows={purchase.extras} who={purchase.people.length > 1} />
           </>
         )}
         <div className="flex gap-6 pb-3">
@@ -73,7 +74,7 @@ export default async function PurchasesPage() {
       band={
         <Acoes>
           <Link href="/lista" className="botao botao-vazado">Lista</Link>
-          <form action={goShopping} className="flex flex-1"><button className="botao botao-cal flex-1">Vou ao mercado</button></form>
+          <form action={goShopping} className="flex flex-1"><button className="botao botao-cal flex-1">{purchases.some((p) => !p.closed) ? "Entrar na compra" : "Vou ao mercado"}</button></form>
         </Acoes>
       }
     >
@@ -81,6 +82,11 @@ export default async function PurchasesPage() {
       <h1 className="letreiro px-5 pt-5 pb-1 text-[2.875rem] text-secao">COMPRAS</h1>
       {purchases.length === 0 && <p className="px-5 py-4 text-lg">Nenhuma compra ainda. Quando alguém for ao mercado, ela fica guardada aqui.</p>}
       <ul>{purchases.map((p, i) => <Purchase key={p.id} purchase={p} first={i === 0} />)}</ul>
+      {purchases.some((p) => !p.closed) && (
+        <form action={goShopping} className="px-5 pt-3">
+          <button name="separada" value="1" className="min-h-12 font-semibold text-tinta-suave underline underline-offset-4">Abrir outra compra, separada</button>
+        </form>
+      )}
     </Tela>
   );
 }

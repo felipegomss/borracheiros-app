@@ -1,30 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PAGES, postOps, readLast, readQueue, TIMEOUT_MS, writeLast, writeQueue } from "@/lib/fila";
 import { applyOps, enqueue, type Op, type Snapshot } from "@/lib/shopping-ops";
 
-const POLL_MS = 6000;
-
-function stored(key: string): Op[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
-    return Array.isArray(value) ? (value as Op[]) : [];
-  } catch {
-    return [];
-  }
-}
+const POLL_MS = 3000;
 
 /**
  * Compra com fila: marcar aparece na hora, fica guardado no aparelho e sobe quando
  * tem sinal. Entre uma marca e outra, busca o que os outros pegaram.
  */
-export function useCompra(initial: Snapshot) {
-  const url = `/api/compras/${initial.id}`;
-  const key = `compra:${initial.id}`;
+export function useCompra(initial: Snapshot, me: string) {
+  const id = initial.id;
   const [server, setServer] = useState(initial);
   const [queue, setQueue] = useState<Op[]>([]);
   const [online, setOnline] = useState(true);
-  const [gone, setGone] = useState(false);
+  const [gone, setGone] = useState<"nunca" | "saiu" | "sumiu">("nunca");
   const pending = useRef<Op[]>([]);
   const sending = useRef<Promise<boolean> | null>(null);
   const inFlight = useRef(0);
@@ -33,14 +24,9 @@ export function useCompra(initial: Snapshot) {
     (next: Op[]) => {
       pending.current = next;
       setQueue(next);
-      try {
-        if (next.length) localStorage.setItem(key, JSON.stringify(next));
-        else localStorage.removeItem(key);
-      } catch {
-        // Sem espaço no aparelho: a fila segue valendo enquanto a tela estiver aberta.
-      }
+      writeQueue(id, me, next);
     },
-    [key],
+    [id, me],
   );
 
   /** Sobe a fila e traz o estado novo. Devolve true quando não sobrou nada pra subir. */
@@ -50,11 +36,11 @@ export function useCompra(initial: Snapshot) {
         do {
           const ops = pending.current;
           inFlight.current = ops.length;
-          const res = await fetch(url, ops.length
-            ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ops }) }
-            : { cache: "no-store" });
-          if (res.status === 404 || res.status === 401) {
-            setGone(true);
+          const res = await (ops.length
+            ? postOps(id, me, ops)
+            : fetch(`/api/compras/${id}`, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) }));
+          if (res.status === 404 || res.status === 401 || res.status === 403) {
+            setGone(res.status === 404 ? "sumiu" : "saiu");
             return false;
           }
           if (res.status === 400 && ops.length) {
@@ -63,7 +49,9 @@ export function useCompra(initial: Snapshot) {
             continue;
           }
           if (!res.ok) throw new Error(String(res.status));
-          setServer((await res.json()) as Snapshot);
+          const snapshot = (await res.json()) as Snapshot;
+          setServer(snapshot);
+          writeLast(id, me, snapshot);
           setOnline(true);
           update(pending.current.slice(ops.length));
         } while (pending.current.length > 0);
@@ -77,7 +65,7 @@ export function useCompra(initial: Snapshot) {
       }
     })();
     return sending.current;
-  }, [update, url]);
+  }, [id, me, update]);
 
   const send = useCallback(
     (op: Op) => {
@@ -89,13 +77,22 @@ export function useCompra(initial: Snapshot) {
 
   useEffect(() => {
     // O que ficou no aparelho da última vez entra antes da primeira busca.
-    pending.current = [...stored(key), ...pending.current];
+    pending.current = [...readQueue(id, me), ...pending.current];
     const wake = () => {
       if (document.visibilityState === "visible") void sync();
     };
     const start = setTimeout(() => {
       setQueue(pending.current);
+      // Página aberta sem sinal vem de uma cópia velha; a última vista pode ser mais nova.
+      const last = readLast(id, me);
+      if (last && last.at > initial.at) setServer((now) => (last.at > now.at ? last : now));
       wake();
+      // Guarda esta página, pra compra abrir mesmo sem sinal.
+      if ("caches" in window && navigator.onLine) {
+        // Junto vão os scripts, que na primeira visita carregam antes de o sw.js assumir.
+        const scripts = performance.getEntriesByType("resource").map((r) => r.name).filter((url) => url.includes("/_next/static/"));
+        void caches.open(PAGES).then((c) => Promise.allSettled([`/compras/${id}`, ...scripts].map((url) => c.add(url)))).catch(() => {});
+      }
     }, 0);
     const timer = setInterval(wake, POLL_MS);
     window.addEventListener("online", wake);
@@ -106,7 +103,7 @@ export function useCompra(initial: Snapshot) {
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [key, sync]);
+  }, [id, initial.at, me, sync]);
 
   const purchase = useMemo(() => applyOps(server, queue), [server, queue]);
   return { purchase, send, sync, waiting: queue.length, online, gone };

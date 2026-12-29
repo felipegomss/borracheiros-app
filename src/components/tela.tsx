@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Pendentes } from "./pendentes";
 import { CalendarDaysIcon, CircleDollarSignIcon, ListChecksIcon, ShoppingBasketIcon, UtensilsIcon } from "lucide-react";
 
 const SECTIONS = [
@@ -25,6 +26,7 @@ export function Tela({ section, children, band, nav = true }: Props) {
     <div data-secao={section} className="flex min-h-dvh flex-col">
       <div className="mx-auto w-full max-w-lg flex-1 pt-[max(1.25rem,env(safe-area-inset-top))] pb-6">{children}</div>
       <footer className="na-tinta sticky bottom-0 z-10 text-white">
+        {nav && <Pendentes />}
         <div className="h-1.5 bg-etiqueta" />
         {band && (
           <div className="bg-secao">

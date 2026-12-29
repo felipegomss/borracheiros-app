@@ -63,10 +63,12 @@ export const purchases = pgTable(
   "purchases",
   {
     id: id(),
+    /** Quem abriu. A compra é de todo mundo que está no mercado. */
     memberId: member("member_id"),
     day: date("day", { mode: "string" }).notNull(),
     createdAt: createdAt(),
     closedAt: at("closed_at"),
+    closedBy: uuid("closed_by").references(() => members.id),
   },
   (t) => [index("purchases_day_idx").on(t.day)],
 );
@@ -82,13 +84,15 @@ export const purchaseItems = pgTable(
     id: id(),
     purchaseId: uuid("purchase_id").notNull().references(() => purchases.id, { onDelete: "cascade" }),
     itemId: uuid("item_id").references(() => items.id),
+    /** Quem pegou ou tirou. Cada um só escreve na própria linha, então dois toques juntos não se apagam. */
+    memberId: member("member_id"),
     status: text("status", { enum: ["picked", "skipped"] }).notNull(),
     name: text("name").notNull(),
     quantity: amount(),
     unit: text("unit"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("purchase_items_unique").on(t.purchaseId, t.itemId), index("purchase_items_item_idx").on(t.itemId)],
+  (t) => [uniqueIndex("purchase_items_person_unique").on(t.purchaseId, t.itemId, t.memberId), index("purchase_items_item_idx").on(t.itemId)],
 );
 
 /** Programação da viagem. `time` é "HH:MM"; vazio = sem hora marcada. */
