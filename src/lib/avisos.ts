@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { and, eq, gt, inArray, ne } from "drizzle-orm";
 import webpush, { WebPushError } from "web-push";
 import { z } from "zod";
 import type { Db } from "@/db";
@@ -41,11 +41,14 @@ async function keysOf(db: Db): Promise<Keys> {
 /** A metade que o navegador precisa pra aceitar avisos deste app. */
 export const publicKey = async (db: Db) => (await keysOf(db)).publicKey;
 
-/** Um registro por sessão. Se o aparelho era de outra pessoa, passa a ser de quem está nele agora. */
+/**
+ * Um registro por sessão. Se o aparelho era de outra pessoa, passa a ser de quem está nele agora.
+ * Roda a cada abertura do app, então não mexe na última resposta anotada.
+ */
 export async function turnOn(db: Db, token: string, device: Device): Promise<void> {
   const session = sessionHash(token);
   await db.transaction(async (tx) => {
-    await tx.delete(noticeDevices).where(eq(noticeDevices.endpoint, device.endpoint));
+    await tx.delete(noticeDevices).where(and(eq(noticeDevices.endpoint, device.endpoint), ne(noticeDevices.session, session)));
     await tx.insert(noticeDevices).values({ session, ...device }).onConflictDoUpdate({ target: noticeDevices.session, set: device });
   });
 }

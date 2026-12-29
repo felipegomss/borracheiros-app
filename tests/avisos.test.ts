@@ -228,6 +228,9 @@ describe("teste do aparelho", () => {
     expect(people()).toEqual(["beto"]);
     expect(await last(beto)).toEqual([201, null]);
     expect(await last(caio)).toEqual([null, null]);
+    // Abrir o app de novo renova o registro e não apaga a resposta.
+    await turnOn(db, beto.token, beto.device);
+    expect(await last(beto)).toEqual([201, null]);
   });
 
   it("recusa do celular aparece pra pessoa e fica anotada, sem desligar o aparelho", async () => {
