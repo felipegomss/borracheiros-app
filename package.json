@@ -17,8 +17,8 @@
     "node": "22.x"
   },
   "dependencies": {
-    "@fontsource-variable/instrument-sans": "^6.0.0",
-    "@fontsource/bowlby-one": "^6.0.0",
+    "@fontsource-variable/archivo": "^6.0.1",
+    "@fontsource/protest-strike": "^6.0.1",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.96.0",
     "next": "^16.5.3",

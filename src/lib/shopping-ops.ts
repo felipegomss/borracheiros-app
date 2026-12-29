@@ -1,0 +1,83 @@
+import { z } from "zod";
+import { round, UNITS } from "./units";
+
+/** O que a tela da compra mostra. Vem do servidor e recebe por cima as marcas que ainda não subiram. */
+export type Snapshot = {
+  id: string;
+  day: string;
+  owner: { id: string; name: string };
+  closed: boolean;
+  items: SnapshotItem[];
+  extras: Extra[];
+};
+
+export type SnapshotItem = {
+  id: string;
+  name: string;
+  unit: string | null;
+  /** Quanto o grupo precisa ao todo, se alguém disse. */
+  quantity: number | null;
+  /** O que já veio nas outras compras. */
+  others: { name: string; quantity: number | null }[];
+  mark: { status: "picked" | "skipped"; quantity: number | null } | null;
+};
+
+export type Extra = { id: string; name: string; quantity: number | null; unit: string | null };
+
+const quantity = z.number().positive().max(9999).transform(round).refine((value) => value > 0).nullable();
+
+export const opSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("mark"), itemId: z.uuid(), status: z.enum(["picked", "skipped"]), quantity }),
+  z.object({ kind: z.literal("unmark"), itemId: z.uuid() }),
+  z.object({
+    kind: z.literal("extra"), id: z.uuid(), name: z.string().trim().min(1).max(60), quantity, unit: z.enum(UNITS).nullable(),
+  }),
+  z.object({ kind: z.literal("dropExtra"), id: z.uuid() }),
+]);
+
+export type Op = z.input<typeof opSchema>;
+
+/** Cada operação diz como fica, não o que muda. Por isso repetir a mesma por causa de sinal ruim não soma duas vezes. */
+export function applyOps(snapshot: Snapshot, ops: Op[]): Snapshot {
+  return ops.reduce<Snapshot>((state, op) => {
+    switch (op.kind) {
+      case "mark":
+      case "unmark": {
+        const mark = op.kind === "mark" ? { status: op.status, quantity: op.quantity } : null;
+        return { ...state, items: state.items.map((item) => (item.id === op.itemId ? { ...item, mark } : item)) };
+      }
+      case "extra": {
+        const extra = { id: op.id, name: op.name, quantity: op.quantity, unit: op.unit };
+        const known = state.extras.some((e) => e.id === op.id);
+        return {
+          ...state,
+          extras: known ? state.extras.map((e) => (e.id === op.id ? extra : e)) : [...state.extras, extra],
+        };
+      }
+      case "dropExtra":
+        return { ...state, extras: state.extras.filter((e) => e.id !== op.id) };
+    }
+  }, snapshot);
+}
+
+const target = (op: Op) => (op.kind === "mark" || op.kind === "unmark" ? op.itemId : op.id);
+
+/** Junta na fila sem acumular: só a última decisão de cada item importa. As que já estão subindo não mudam. */
+export function enqueue(queue: Op[], op: Op, sending = 0): Op[] {
+  return [...queue.slice(0, sending), ...queue.slice(sending).filter((old) => target(old) !== target(op)), op];
+}
+
+type Taken = { quantity: number | null }[];
+
+/** Soma do que já veio, ou null quando alguém pegou sem dizer quanto. */
+export const totalTaken = (taken: Taken): number | null =>
+  taken.reduce<number | null>((sum, t) => (sum === null || t.quantity === null ? null : round(sum + t.quantity)), 0);
+
+/** Quanto falta. Null = falta, mas ninguém disse quanto. Item sem número está resolvido quando alguém pega. */
+export function missingAmount(quantity: number | null, taken: Taken): number | null {
+  if (quantity === null) return taken.length ? 0 : null;
+  const total = totalTaken(taken);
+  return total === null ? 0 : Math.max(0, round(quantity - total));
+}
+
+export const stillMissing = (item: SnapshotItem) => missingAmount(item.quantity, item.others);

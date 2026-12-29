@@ -1,11 +1,11 @@
-import "@fontsource-variable/instrument-sans";
-import "@fontsource/bowlby-one/latin-400.css";
+import "@fontsource-variable/archivo";
+import "@fontsource/protest-strike/latin-400.css";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import { ServiceWorker } from "@/components/service-worker";
 
 export const metadata: Metadata = {
-  title: "Borracheiros App",
+  title: { default: "Borracheiros App", template: "%s | Borracheiros" },
   description: "O app da viagem dos Borracheiros.",
   robots: { index: false, follow: false },
   appleWebApp: { capable: true, title: "Borracheiros", statusBarStyle: "default" },
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#ffc700",
+  themeColor: "#f1f3f1",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

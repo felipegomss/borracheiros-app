@@ -1,4 +1,6 @@
-import { boolean, index, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint, boolean, date, index, integer, jsonb, numeric, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 /** Quem faz parte do grupo. */
@@ -26,6 +28,165 @@ export const sessions = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },
   (t) => [index("sessions_member_idx").on(t.memberId)],
+);
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const at = (name: string) => timestamp(name, { withTimezone: true });
+const createdAt = () => at("created_at").notNull().defaultNow();
+/** Vazio = veio dos cartazes do grupo, antes de alguém entrar no app. */
+const createdBy = () => uuid("created_by").references(() => members.id);
+const member = (name: string) => uuid(name).notNull().references(() => members.id);
+const amount = () => numeric("quantity", { precision: 9, scale: 2, mode: "number" });
+
+/** Lista base: o que o grupo precisa, com quanto ao todo quando alguém souber. Tirar da lista só arquiva, pra não mexer nas compras guardadas. */
+export const items = pgTable(
+  "items",
+  {
+    id: id(),
+    name: text("name").notNull(),
+    quantity: amount(),
+    unit: text("unit"),
+    createdBy: createdBy(),
+    createdAt: createdAt(),
+    archivedAt: at("archived_at"),
+  },
+  (t) => [uniqueIndex("items_name_unique").on(sql`lower(${t.name})`).where(sql`${t.archivedAt} is null`)],
+);
+
+/** Uma ida ao mercado. Pode ter várias no mesmo dia. */
+export const purchases = pgTable(
+  "purchases",
+  {
+    id: id(),
+    memberId: member("member_id"),
+    day: date("day", { mode: "string" }).notNull(),
+    createdAt: createdAt(),
+    closedAt: at("closed_at"),
+  },
+  (t) => [index("purchases_day_idx").on(t.day)],
+);
+
+/**
+ * O que aconteceu com cada item numa compra. Sem linha = ainda não decidiu.
+ * Nome e unidade são copiados, então mudar a lista base não reescreve o que já foi comprado.
+ * `item_id` vazio = pego fora da lista.
+ */
+export const purchaseItems = pgTable(
+  "purchase_items",
+  {
+    id: id(),
+    purchaseId: uuid("purchase_id").notNull().references(() => purchases.id, { onDelete: "cascade" }),
+    itemId: uuid("item_id").references(() => items.id),
+    status: text("status", { enum: ["picked", "skipped"] }).notNull(),
+    name: text("name").notNull(),
+    quantity: amount(),
+    unit: text("unit"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("purchase_items_unique").on(t.purchaseId, t.itemId), index("purchase_items_item_idx").on(t.itemId)],
+);
+
+/** Programação da viagem. `time` é "HH:MM"; vazio = sem hora marcada. */
+export const events = pgTable(
+  "events",
+  {
+    id: id(),
+    day: date("day", { mode: "string" }).notNull(),
+    time: text("time"),
+    title: text("title").notNull(),
+    note: text("note"),
+    createdBy: createdBy(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("events_day_idx").on(t.day)],
+);
+
+/** Cardápio. Sem dia = ideia que o grupo ainda vai encaixar. */
+export const meals = pgTable(
+  "meals",
+  {
+    id: id(),
+    day: date("day", { mode: "string" }),
+    slot: text("slot", { enum: ["cafe", "almoco", "lanche", "jantar"] }),
+    dish: text("dish").notNull(),
+    note: text("note"),
+    createdBy: createdBy(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("meals_day_idx").on(t.day)],
+);
+
+export const tasks = pgTable(
+  "tasks",
+  {
+    id: id(),
+    day: date("day", { mode: "string" }).notNull(),
+    title: text("title").notNull(),
+    createdBy: member("created_by"),
+    createdAt: createdAt(),
+    doneAt: at("done_at"),
+    doneBy: uuid("done_by").references(() => members.id),
+  },
+  (t) => [index("tasks_day_idx").on(t.day)],
+);
+
+export const taskMembers = pgTable(
+  "task_members",
+  {
+    taskId: uuid("task_id").notNull().references(() => tasks.id, { onDelete: "cascade" }),
+    memberId: member("member_id"),
+  },
+  (t) => [primaryKey({ columns: [t.taskId, t.memberId] })],
+);
+
+/** Dinheiro sempre em centavos inteiros. O saldo nunca é guardado: sai daqui e dos pagamentos. */
+export const expenses = pgTable("expenses", {
+  id: id(),
+  description: text("description").notNull(),
+  cents: bigint("cents", { mode: "number" }).notNull(),
+  paidBy: member("paid_by"),
+  split: text("split", { enum: ["equal", "custom"] }).notNull(),
+  /** Diz por quem começa o centavo que sobra na divisão igual. */
+  turn: integer("turn").notNull(),
+  day: date("day", { mode: "string" }).notNull(),
+  createdBy: member("created_by"),
+  createdAt: createdAt(),
+  deletedAt: at("deleted_at"),
+});
+
+export const expenseShares = pgTable(
+  "expense_shares",
+  {
+    expenseId: uuid("expense_id").notNull().references(() => expenses.id, { onDelete: "cascade" }),
+    memberId: member("member_id"),
+    cents: bigint("cents", { mode: "number" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.expenseId, t.memberId] })],
+);
+
+/** O "já paguei". */
+export const payments = pgTable("payments", {
+  id: id(),
+  fromId: member("from_id"),
+  toId: member("to_id"),
+  cents: bigint("cents", { mode: "number" }).notNull(),
+  createdBy: member("created_by"),
+  createdAt: createdAt(),
+  deletedAt: at("deleted_at"),
+});
+
+/** Como era antes de cada mudança num gasto ou pagamento. */
+export const moneyChanges = pgTable(
+  "money_changes",
+  {
+    id: id(),
+    entityId: uuid("entity_id").notNull(),
+    action: text("action", { enum: ["edit", "delete"] }).notNull(),
+    before: jsonb("before").notNull(),
+    memberId: member("member_id"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("money_changes_entity_idx").on(t.entityId)],
 );
 
 export type Member = typeof members.$inferSelect;

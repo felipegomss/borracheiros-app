@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { getDb, hasDatabase } from "@/db";
 import { closeSession, memberByToken, openSession, SESSION_DAYS } from "./members";
 
@@ -31,4 +32,11 @@ export async function signOut(): Promise<void> {
   const token = jar.get(COOKIE)?.value;
   if (token) await closeSession(await getDb(), token);
   jar.delete(COOKIE);
+}
+
+/** Para páginas e actions que só existem para quem é do grupo. */
+export async function requireMember() {
+  const me = await currentMember();
+  if (!me) redirect("/");
+  return me;
 }

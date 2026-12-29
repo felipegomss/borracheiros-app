@@ -25,7 +25,7 @@ export function EnterForm({ code, people }: Props) {
                   className="flex min-h-14 w-full items-center justify-between gap-3 text-left text-lg active:bg-linha/50 disabled:opacity-60"
                 >
                   <span className="min-w-0 truncate">{p.name}</span>
-                  <ChevronRightIcon aria-hidden="true" className="size-5 shrink-0 text-borracha-suave" />
+                  <ChevronRightIcon aria-hidden="true" className="size-5 shrink-0 text-tinta-suave" />
                 </button>
               </li>
             ))}
@@ -47,17 +47,17 @@ export function EnterForm({ code, people }: Props) {
           autoComplete="given-name"
           autoCapitalize="words"
           aria-describedby="erro"
-          className="block min-h-13 w-full rounded-lg border-2 border-borracha bg-white px-4 text-lg"
+          className="campo"
         />
         <button
           disabled={pending}
-          className="min-h-13 w-full rounded-lg bg-borracha px-5 font-semibold text-parede active:translate-y-px disabled:opacity-60"
+          className="botao botao-secao w-full"
         >
           {pending ? "Entrando…" : "Entrar"}
         </button>
       </form>
 
-      <p id="erro" role="alert" className="min-h-6 font-medium text-tinta">{state?.error}</p>
+      <p id="erro" role="alert" className="min-h-6 font-semibold text-alerta">{state?.error}</p>
     </div>
   );
 }

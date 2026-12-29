@@ -1,6 +1,6 @@
 // Só o necessário para o app abrir sem internet: a tela "sem conexão" e os
 // arquivos estáticos (que têm hash no nome). Dados do grupo nunca ficam em cache.
-const CACHE = "borracheiros-v1";
+const CACHE = "borracheiros-v2";
 const OFFLINE = "/offline";
 
 self.addEventListener("install", (event) => {

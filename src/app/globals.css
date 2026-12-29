@@ -1,29 +1,79 @@
 @import "tailwindcss";
 
 @theme {
-  --color-placa: #ffc700;
-  --color-placa-forte: #f2b600;
-  --color-borracha: #17150f;
-  --color-borracha-suave: #5c574a;
-  --color-parede: #fbf8ef;
-  --color-linha: #e2dcc9;
-  --color-tinta: #c8201a;
-  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-letreiro: "Bowlby One", "Arial Black", Impact, sans-serif;
+  --color-cal: #f1f3f1;
+  --color-tinta: #15181f;
+  --color-tinta-suave: #4a5160;
+  --color-linha: #c9cec9;
+  --color-borda: #7c8490;
+  --color-rodape: #141414;
+  --color-etiqueta: #ffd21f;
+  --color-alerta: #c4121a;
+  --color-hoje: #5b2a91;
+  --color-lista: #c4121a;
+  --color-cardapio: #c21e6e;
+  --color-tarefas: #1b4fb0;
+  --color-contas: #17693a;
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-letreiro: "Protest Strike", "Arial Black", Impact, sans-serif;
+}
+
+/* A faixa pintada na parede muda de cor em cada seção. */
+@theme inline {
+  --color-secao: var(--secao);
 }
 
 @layer base {
+  :root,
+  [data-secao="hoje"] { --secao: var(--color-hoje); }
+  [data-secao="lista"] { --secao: var(--color-lista); }
+  [data-secao="cardapio"] { --secao: var(--color-cardapio); }
+  [data-secao="tarefas"] { --secao: var(--color-tarefas); }
+  [data-secao="contas"] { --secao: var(--color-contas); }
+
   html {
-    @apply bg-parede text-borracha antialiased;
+    @apply bg-cal text-tinta antialiased;
     -webkit-tap-highlight-color: transparent;
   }
   body {
-    @apply min-h-dvh font-sans text-base;
+    @apply min-h-dvh font-sans text-base font-medium;
   }
   :focus-visible {
-    @apply outline-3 outline-offset-2 outline-borracha;
+    @apply outline-3 outline-offset-2 outline-tinta;
   }
-  button {
+  .na-tinta :focus-visible {
+    @apply outline-etiqueta;
+  }
+  button,
+  summary {
     cursor: pointer;
   }
+  button:disabled {
+    cursor: default;
+  }
+}
+
+@layer components {
+  .letreiro {
+    @apply font-letreiro leading-none font-normal;
+  }
+  .botao {
+    @apply flex min-h-14 items-center justify-center gap-2.5 rounded-md px-4.5 text-[1.0625rem] leading-none font-bold active:translate-y-px disabled:opacity-60;
+  }
+  .botao-cal {
+    @apply bg-cal text-secao;
+  }
+  .botao-vazado {
+    @apply border-2 border-white text-white;
+  }
+  .botao-secao {
+    @apply bg-secao text-white;
+  }
+  .campo {
+    @apply block min-h-13 w-full rounded-md border border-borda bg-white px-3.5 text-lg text-tinta;
+  }
+}
+
+dialog::backdrop {
+  background: rgb(21 24 31 / 0.6);
 }
