@@ -155,7 +155,8 @@ describe("compra", () => {
     expect(await seen(next, edu, gelo)).toMatchObject({ others: [], last: { day: DAY, people: ["Caio", "Duda"] } });
     expect(stillMissing(await seen(next, edu, gelo))).toBe(1.5);
     expect((await seen(next, edu, agua)).last).toBeNull();
-    const [water, ice] = await listItems(db, "2026-12-31");
+    const list = await listItems(db, "2026-12-31");
+    const [water, ice] = [agua, gelo].map((id) => list.find((i) => i.id === id));
     expect([water!.last, ice!.missing]).toEqual([null, 1.5]);
     expect(["2026-12-30", "2026-12-31", "2027-01-02"].map((day) => pickedWhen(ice!.last!, day)))
       .toEqual(["Pego hoje, por Caio e Duda", "Pego ontem, por Caio e Duda", "Pego 30/12, por Caio e Duda"]);
