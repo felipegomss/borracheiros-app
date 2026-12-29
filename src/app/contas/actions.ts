@@ -2,9 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
+import { announceExpense, announcePayment } from "@/lib/avisos";
 import * as f from "@/lib/forms";
 import { payTransfer, removeExpense, saveExpense, undoPayment } from "@/lib/money";
 
@@ -29,8 +31,11 @@ export async function submitExpense(input: z.input<typeof expense>): Promise<Mon
   const parsed = expense.safeParse(input);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Confere os campos." };
   const { id, ...fields } = parsed.data;
-  const saved = await saveExpense(await getDb(), me.id, fields, id);
+  const db = await getDb();
+  const saved = await saveExpense(db, me.id, fields, id);
   if (!saved.ok) return { error: saved.error };
+  // Só depois de gravado e respondido: aviso que falha não segura nem repete o gasto.
+  if (!id) after(() => announceExpense(db, saved.value));
   revalidatePath("/", "layout");
   redirect(id ? `/contas/gastos/${id}` : "/contas");
 }
@@ -48,7 +53,9 @@ export async function markPaid(_prev: MoneyState, form: FormData): Promise<Money
   const me = await requireMember();
   const parsed = transfer.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: "Atualiza a página e tenta de novo." };
-  const paid = await payTransfer(await getDb(), me.id, parsed.data);
+  const db = await getDb();
+  const paid = await payTransfer(db, me.id, parsed.data);
+  if (paid.ok) after(() => announcePayment(db, paid.value));
   revalidatePath("/", "layout");
   return paid.ok ? null : { error: paid.error };
 }

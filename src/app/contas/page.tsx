@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { Desfazer, JaPaguei } from "@/components/acerto";
 import { Atualizar } from "@/components/atualizar";
+import { ConviteAvisos } from "@/components/avisos";
 import { Acoes, Certo, Tela } from "@/components/tela";
 import { Valor } from "@/components/valor";
 import { getDb } from "@/db";
@@ -52,6 +53,7 @@ export default async function MoneyPage() {
       }
     >
       <Atualizar />
+      <ConviteAvisos me={me.id} />
       {mine.length === 0 && (
         <header className="px-5 pt-5">
           <h1 className="letreiro text-[2.875rem] text-secao">{expenses.length ? "VOCÊ TÁ QUITE" : "CONTAS"}</h1>

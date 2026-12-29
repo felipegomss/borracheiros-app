@@ -1,15 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRightIcon } from "lucide-react";
+import { Avisos } from "@/components/avisos";
 import { Sair } from "@/components/sair";
 import { Tela } from "@/components/tela";
 import { TrocarSenha } from "@/components/trocar-senha";
+import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
+import { publicKey } from "@/lib/avisos";
 
 export const metadata: Metadata = { title: "Perfil" };
 
 export default async function ProfilePage() {
   const me = await requireMember();
+  const key = await publicKey(await getDb());
   return (
     <Tela section="hoje">
       <header className="px-5 pt-3 pb-5">
@@ -24,6 +28,7 @@ export default async function ProfilePage() {
           </Link>
         </li>
       </ul>
+      <Avisos me={me.id} chave={key} />
       <div className="px-5"><Sair me={me.id} /></div>
     </Tela>
   );

@@ -37,6 +37,25 @@ export const sessions = pgTable(
   (t) => [index("sessions_member_idx").on(t.memberId)],
 );
 
+/**
+ * Aparelho que quer aviso das contas. Preso à sessão: quem sai, troca de nome ou
+ * tem a senha zerada para de receber na hora, sem ninguém lembrar de desligar.
+ */
+export const noticeDevices = pgTable("notice_devices", {
+  session: text("session").primaryKey().references(() => sessions.tokenHash, { onDelete: "cascade" }),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** O par de chaves que assina os avisos. Uma linha só, criada pelo próprio app na primeira vez (lib/avisos.ts). */
+export const noticeKeys = pgTable("notice_keys", {
+  id: integer("id").primaryKey().default(1),
+  publicKey: text("public_key").notNull(),
+  privateKey: text("private_key").notNull(),
+});
+
 const id = () => uuid("id").primaryKey().defaultRandom();
 const at = (name: string) => timestamp(name, { withTimezone: true });
 const createdAt = () => at("created_at").notNull().defaultNow();

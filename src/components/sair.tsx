@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { leave } from "@/app/actions";
+import { turnOff } from "@/lib/avisos-aparelho";
 import { flush, forgetPages, waitingMarks } from "@/lib/fila";
 
 /** Sai do app neste aparelho. Antes, tenta subir o que ficou marcado sem sinal; se não der, avisa. */
@@ -21,6 +22,7 @@ export function Sair({ me }: { me: string }) {
       }
       try {
         await leave();
+        await turnOff().catch(() => {});
         await forgetPages().catch(() => {});
         // Página nova inteira: nada do que estava na tela fica na memória.
         window.location.replace("/");

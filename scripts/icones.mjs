@@ -27,6 +27,8 @@ await Promise.all([
   png(letter(0.64), 512).toFile(`public/icones/${VERSAO}-512.png`),
   // O Android recorta em círculo e só garante os 80% do meio.
   png(letter(0.52), 512).toFile(`public/icones/${VERSAO}-recorte-512.png`),
+  // Na barra do Android só vale o contorno: o que não é transparente vira branco.
+  png(letter(0.88, { ink: "#fff", paper: null }), 96).toFile(`public/icones/${VERSAO}-aviso-96.png`),
   png(letter(0.8), 48).toFile(`public/icones/${VERSAO}-48.png`),
 ]);
 // Além da página, o iPhone procura estes dois endereços fixos.

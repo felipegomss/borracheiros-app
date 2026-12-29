@@ -1,4 +1,4 @@
-// Só o necessário para o app abrir sem internet: a tela "sem conexão", os arquivos
+// Avisos das contas e o necessário para o app abrir sem internet: a tela "sem conexão", os arquivos
 // estáticos (que têm hash no nome) e a compra em andamento, que a própria tela da
 // compra guarda em PAGES. Nada mais do grupo fica em cache.
 const CACHE = "borracheiros-v4";
@@ -49,4 +49,28 @@ self.addEventListener("fetch", (event) => {
       })),
     );
   }
+});
+
+// Todo aviso que chega tem que aparecer: o iPhone corta a permissão de quem recebe e não mostra.
+self.addEventListener("push", (event) => {
+  let notice = {};
+  try { notice = event.data.json(); } catch { /* chegou vazio ou estragado: mostra o texto padrão */ }
+  event.waitUntil(self.registration.showNotification(notice.title ?? "Novidade nas contas", {
+    body: notice.body ?? "Abre o app pra ver.",
+    icon: "/icones/b1-192.png",
+    badge: "/icones/b1-aviso-96.png",
+    tag: notice.tag,
+    data: { url: notice.url ?? "/contas" },
+  }));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data.url, self.location.origin).href;
+  event.waitUntil((async () => {
+    const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    if (!open) return self.clients.openWindow(url);
+    await open.focus().catch(() => {});
+    return open.navigate(url).catch(() => self.clients.openWindow(url));
+  })());
 });

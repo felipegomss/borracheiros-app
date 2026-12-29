@@ -16,8 +16,10 @@ export const currentMember = cache(async () => {
   return memberByToken(await getDb(), token);
 });
 
-/** Guarda neste aparelho a sessão aberta por `lib/members`. */
+/** Guarda neste aparelho a sessão aberta por `lib/members`. A que estava antes acaba, e com ela os avisos de quem a abriu. */
 export async function remember(token: string): Promise<void> {
+  const before = await sessionToken();
+  if (before) await closeSession(await getDb(), before);
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

@@ -22,7 +22,8 @@ export type Member = { id: string; name: string; nick: string | null; isAdmin: b
 
 const WRONG = "Nome ou senha não batem. Confere e tenta de novo.";
 
-const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+/** O banco só conhece a sessão por este hash. */
+export const sessionHash = (token: string) => createHash("sha256").update(token).digest("hex");
 const fail = (error: string) => ({ ok: false as const, error });
 const plain = (name: string) => name.normalize("NFD").replace(/\p{M}/gu, "").replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -46,7 +47,7 @@ async function newSession(db: Db, memberId: string): Promise<string> {
   await db.delete(sessions).where(lt(sessions.expiresAt, new Date()));
   const token = randomBytes(32).toString("base64url");
   await db.insert(sessions).values({
-    tokenHash: hash(token),
+    tokenHash: sessionHash(token),
     memberId,
     expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000),
   });
@@ -110,7 +111,7 @@ export async function changePassword(db: Db, memberId: string, current: string, 
     const wrong = await verify(tx as unknown as Db, memberId, current, "A senha atual não bate. Confere e tenta de novo.");
     if (wrong) return fail(wrong);
     await tx.update(members).set({ passwordHash, passwordSetAt: new Date() }).where(eq(members.id, memberId));
-    await tx.delete(sessions).where(and(eq(sessions.memberId, memberId), ne(sessions.tokenHash, hash(token))));
+    await tx.delete(sessions).where(and(eq(sessions.memberId, memberId), ne(sessions.tokenHash, sessionHash(token))));
     return { ok: true as const, value: null };
   });
 }
@@ -132,11 +133,11 @@ export async function memberByToken(db: Db, token: string | undefined): Promise<
     .select(visible)
     .from(sessions)
     .innerJoin(members, eq(members.id, sessions.memberId))
-    .where(and(eq(sessions.tokenHash, hash(token)), gt(sessions.expiresAt, new Date()), isNotNull(members.passwordHash)))
+    .where(and(eq(sessions.tokenHash, sessionHash(token)), gt(sessions.expiresAt, new Date()), isNotNull(members.passwordHash)))
     .limit(1);
   return row ?? null;
 }
 
 export async function closeSession(db: Db, token: string): Promise<void> {
-  await db.delete(sessions).where(eq(sessions.tokenHash, hash(token)));
+  await db.delete(sessions).where(eq(sessions.tokenHash, sessionHash(token)));
 }

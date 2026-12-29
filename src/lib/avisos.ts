@@ -1,0 +1,157 @@
+import { and, eq, gt, inArray } from "drizzle-orm";
+import webpush, { WebPushError } from "web-push";
+import { z } from "zod";
+import type { Db } from "@/db";
+import { expenses, expenseShares, noticeDevices, noticeKeys, payments, sessions } from "@/db/schema";
+import { listMembers, sessionHash } from "./members";
+import { formatReais } from "./split";
+
+/** O que aparece no celular. Avisos com a mesma `tag` se substituem em vez de empilhar. */
+export type Notice = { title: string; body: string; url: string; tag: string };
+export type Device = { endpoint: string; p256dh: string; auth: string };
+type Keys = { publicKey: string; privateKey: string };
+/** Entrega um aviso e devolve o status HTTP. Os testes trocam por um de mentira. */
+export type Send = (device: Device, notice: Notice, keys: Keys) => Promise<number>;
+
+/** Só os serviços de aviso dos navegadores: o servidor nunca chama um endereço qualquer que alguém mandou. */
+const SERVICES = [/^fcm\.googleapis\.com$/, /(^|\.)push\.apple\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)notify\.windows\.com$/];
+
+function isService(address: string) {
+  const url = URL.parse(address);
+  return url?.protocol === "https:" && !url.port && !url.username && SERVICES.some((s) => s.test(url.hostname));
+}
+
+const key = z.string().regex(/^[\w-]+=*$/).max(200);
+export const deviceSchema = z
+  .object({ endpoint: z.string().max(2000).refine(isService), keys: z.object({ p256dh: key, auth: key }) })
+  .transform(({ endpoint, keys }): Device => ({ endpoint, ...keys }));
+
+/** As chaves nascem no banco na primeira vez e não passam por mais lugar nenhum. Trocar as chaves desliga todos os aparelhos. */
+async function keysOf(db: Db): Promise<Keys> {
+  const read = async () => (await db.select().from(noticeKeys).limit(1))[0];
+  const found = await read();
+  if (found) return found;
+  await db.insert(noticeKeys).values(webpush.generateVAPIDKeys()).onConflictDoNothing();
+  return (await read())!;
+}
+
+/** A metade que o navegador precisa pra aceitar avisos deste app. */
+export const publicKey = async (db: Db) => (await keysOf(db)).publicKey;
+
+/** Um registro por sessão. Se o aparelho era de outra pessoa, passa a ser de quem está nele agora. */
+export async function turnOn(db: Db, token: string, device: Device): Promise<void> {
+  const session = sessionHash(token);
+  await db.transaction(async (tx) => {
+    await tx.delete(noticeDevices).where(eq(noticeDevices.endpoint, device.endpoint));
+    await tx.insert(noticeDevices).values({ session, ...device }).onConflictDoUpdate({ target: noticeDevices.session, set: device });
+  });
+}
+
+export async function turnOff(db: Db, token: string): Promise<void> {
+  await db.delete(noticeDevices).where(eq(noticeDevices.session, sessionHash(token)));
+}
+
+const TIMEOUT_MS = 10_000;
+const THREE_DAYS_S = 3 * 86_400;
+
+const push: Send = async ({ endpoint, p256dh, auth }, notice, { publicKey, privateKey }) => {
+  try {
+    const sent = await webpush.sendNotification({ endpoint, keys: { p256dh, auth } }, JSON.stringify(notice), {
+      vapidDetails: { subject: "https://borracheiros-app.vercel.app", publicKey, privateKey },
+      TTL: THREE_DAYS_S,
+      urgency: "high",
+      topic: notice.tag,
+      timeout: TIMEOUT_MS,
+    });
+    return sent.statusCode;
+  } catch (err) {
+    if (err instanceof WebPushError) return err.statusCode;
+    throw err;
+  }
+};
+
+/** Uma tentativa por aparelho. Nunca lança erro: no pior caso o aviso não chega, e a conta já está certa. */
+async function deliver(db: Db, targets: { device: Device; notice: Notice }[], send: Send): Promise<void> {
+  if (targets.length === 0) return;
+  const keys = await keysOf(db);
+  await Promise.all(targets.map(async ({ device, notice }) => {
+    try {
+      const status = await send(device, notice, keys);
+      // O aparelho desligou por fora do app, ou desinstalou.
+      if (status === 404 || status === 410) await db.delete(noticeDevices).where(eq(noticeDevices.endpoint, device.endpoint));
+      else if (status >= 400) console.error(`[avisos] ${new URL(device.endpoint).hostname} respondeu ${status}`);
+    } catch (err) {
+      console.error("[avisos] não saiu:", err instanceof Error ? err.name : "erro");
+    }
+  }));
+}
+
+const address = { endpoint: noticeDevices.endpoint, p256dh: noticeDevices.p256dh, auth: noticeDevices.auth };
+
+async function notify(db: Db, notices: Map<string, Notice>, send: Send): Promise<void> {
+  if (notices.size === 0) return;
+  const devices = await db
+    .select({ memberId: sessions.memberId, ...address })
+    .from(noticeDevices)
+    .innerJoin(sessions, eq(sessions.tokenHash, noticeDevices.session))
+    .where(and(inArray(sessions.memberId, [...notices.keys()]), gt(sessions.expiresAt, new Date())));
+  await deliver(db, devices.map(({ memberId, ...device }) => ({ device, notice: notices.get(memberId)! })), send);
+}
+
+const safely = async (work: () => Promise<void>) => {
+  try {
+    await work();
+  } catch (err) {
+    console.error("[avisos] não saiu:", err instanceof Error ? err.name : "erro");
+  }
+};
+
+/** Confirma no próprio aparelho que o caminho inteiro funciona. */
+export const announceDevice = (db: Db, device: Device, send: Send = push) =>
+  safely(() => deliver(db, [{
+    device,
+    notice: { title: "Avisos ligados", body: "É assim que chega quando lançarem um gasto com você.", url: "/contas", tag: "ligado" },
+  }], send));
+
+const tagOf = (id: string) => id.replaceAll("-", "");
+
+/** Gasto novo: avisa quem divide e quem aparece como pagador, menos quem lançou. */
+export const announceExpense = (db: Db, id: string, send: Send = push) =>
+  safely(async () => {
+    const [[spent], shares, people] = await Promise.all([
+      db.select().from(expenses).where(eq(expenses.id, id)),
+      db.select().from(expenseShares).where(eq(expenseShares.expenseId, id)),
+      listMembers(db),
+    ]);
+    if (!spent || spent.deletedAt) return;
+    const name = (who: string) => people.find((p) => p.id === who)?.name ?? "Alguém";
+    const by = name(spent.createdBy);
+    const notices = new Map<string, Notice>();
+    for (const who of new Set([spent.paidBy, ...shares.map((s) => s.memberId)])) {
+      if (who === spent.createdBy) continue;
+      const share = shares.find((s) => s.memberId === who);
+      const what = who === spent.paidBy ? `${by} lançou que você pagou.`
+        : spent.paidBy === spent.createdBy ? `${by} pagou.` : `${by} lançou, ${name(spent.paidBy)} pagou.`;
+      notices.set(who, {
+        title: `${spent.description}, ${formatReais(spent.cents)}`,
+        body: `${what} ${share ? `Sua parte: ${formatReais(share.cents)}.` : "Você não entra na divisão."}`,
+        url: `/contas/gastos/${id}`,
+        tag: tagOf(id),
+      });
+    }
+    await notify(db, notices, send);
+  });
+
+/** "Já paguei": avisa quem recebe. Se foi quem recebe que marcou, não tem o que avisar. */
+export const announcePayment = (db: Db, id: string, send: Send = push) =>
+  safely(async () => {
+    const [[paid], people] = await Promise.all([db.select().from(payments).where(eq(payments.id, id)), listMembers(db)]);
+    if (!paid || paid.deletedAt || paid.createdBy === paid.toId) return;
+    const from = people.find((p) => p.id === paid.fromId)?.name ?? "Alguém";
+    await notify(db, new Map([[paid.toId, {
+      title: `${from} marcou que te pagou ${formatReais(paid.cents)}`,
+      body: "Se não chegou, dá pra desfazer em Contas.",
+      url: "/contas",
+      tag: tagOf(id),
+    }]]), send);
+  });
