@@ -3,16 +3,17 @@ import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db";
 import { items, members, purchaseItems, purchases } from "@/db/schema";
 import type { Day } from "./dates";
-import { missingAmount, type Op, type Snapshot } from "./shopping-ops";
+import { lastPick, missingAmount, type LastPick, type Op, type Snapshot } from "./shopping-ops";
 
 export type ListItem = {
   id: string;
   name: string;
   unit: string | null;
   quantity: number | null;
-  /** Null = falta, sem quantidade definida. Zero = resolvido. */
+  /** Quanto falta pegar hoje. Null = falta, sem quantidade definida. Zero = já pego. */
   missing: number | null;
-  taken: { name: string; quantity: number | null; day: Day }[];
+  /** A última vez que alguém pegou, em qualquer compra. */
+  last: LastPick | null;
 };
 
 function pickedRows(db: Db, except?: string) {
@@ -30,11 +31,12 @@ function pickedRows(db: Db, except?: string) {
 const activeItems = (db: Db) =>
   db.select().from(items).where(isNull(items.archivedAt)).orderBy(asc(items.createdAt), asc(items.name));
 
-export async function listItems(db: Db): Promise<ListItem[]> {
+/** A lista vale pra viagem toda: o que foi pego num dia volta a faltar no outro, com o aviso de quando foi. */
+export async function listItems(db: Db, today: Day): Promise<ListItem[]> {
   const [all, picked] = await Promise.all([activeItems(db), pickedRows(db)]);
   return all.map(({ id, name, unit, quantity }) => {
-    const taken = picked.filter((p) => p.itemId === id).map(({ name, quantity, day }) => ({ name, quantity, day }));
-    return { id, name, unit, quantity, missing: missingAmount(quantity, taken), taken };
+    const taken = picked.filter((p) => p.itemId === id);
+    return { id, name, unit, quantity, missing: missingAmount(quantity, taken.filter((p) => p.day === today)), last: lastPick(taken) };
   });
 }
 
@@ -117,8 +119,9 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
       const mark = picks.find((row) => row.by === null) ?? (picks.length ? undefined : mine[0]);
       return {
         id, name, unit, quantity,
+        last: lastPick(before.filter((o) => o.itemId === id && o.day < purchase.day)),
         others: [
-          ...before.filter((o) => o.itemId === id).map((o) => ({ name: o.name, quantity: o.quantity, here: false })),
+          ...before.filter((o) => o.itemId === id && o.day === purchase.day).map((o) => ({ name: o.name, quantity: o.quantity, here: false })),
           ...picks.filter((row) => row.by !== null).map((row) => ({ name: row.by!, quantity: row.quantity, here: true })),
         ],
         mark: mark ? { status: mark.status, quantity: mark.quantity, by: mark.by } : null,

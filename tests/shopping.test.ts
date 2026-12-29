@@ -7,7 +7,7 @@ import { items } from "@/db/schema";
 import {
   closePurchase, currentPurchase, getSnapshot, listItems, listPurchases, openPurchase, reopenPurchase, saveOps,
 } from "@/lib/shopping";
-import { applyOps, enqueue, missingAmount, type Op, stillMissing } from "@/lib/shopping-ops";
+import { applyOps, enqueue, missingAmount, type Op, pickedWhen, stillMissing } from "@/lib/shopping-ops";
 import { join } from "./helpers";
 
 let db: Db;
@@ -22,7 +22,7 @@ const add = async (name: string, quantity: number, unit: string) => (await db.in
 const seen = async (purchase: string, who: string, item: string) => (await getSnapshot(db, purchase, who))!.items.find((i) => i.id === item)!;
 const pick = (itemId: string, quantity: number | null): Op => ({ kind: "mark", itemId, status: "picked", quantity });
 const skip = (itemId: string): Op => ({ kind: "mark", itemId, status: "skipped", quantity: 1 });
-const missing = async (id: string) => (await listItems(db)).find((i) => i.id === id)?.missing;
+const missing = async (id: string) => (await listItems(db, DAY)).find((i) => i.id === id)?.missing;
 
 beforeEach(async () => {
   db = await createLocalDb();
@@ -34,14 +34,14 @@ beforeEach(async () => {
 describe("itens sem quantidade", () => {
   it("ficam resolvidos quando alguém pega, e dá pra dizer quanto depois", async () => {
     await db.insert(items).values([{ name: "Arroz" }, { name: "Pão" }]);
-    const arroz = (await listItems(db)).find((i) => i.name === "Arroz")!;
+    const arroz = (await listItems(db, DAY)).find((i) => i.name === "Arroz")!;
     expect(arroz.missing).toBeNull();
     const id = await openPurchase(db, caio, DAY);
     await saveOps(db, id, caio, [pick(arroz.id, null)]);
     expect(await missing(arroz.id)).toBe(0);
     expect((await seen(id, duda, arroz.id)).others).toEqual([{ name: "Caio", quantity: null, here: true }]);
     await saveOps(db, id, caio, [pick(arroz.id, 2)]);
-    expect((await listItems(db)).find((i) => i.id === arroz.id)!.taken).toEqual([{ name: "Caio", quantity: 2, day: DAY }]);
+    expect((await listItems(db, DAY)).find((i) => i.id === arroz.id)!.last).toEqual({ day: DAY, people: ["Caio"] });
   });
 
   it("conta o que falta com e sem número", () => {
@@ -144,6 +144,21 @@ describe("compra", () => {
     expect(third).not.toBe(second);
     const all = await listPurchases(db);
     expect(all.map((p) => [p.closed, p.picked.length, p.extras.length, p.skipped])).toEqual([[false, 0, 0, 0], [true, 0, 1, 0], [true, 1, 0, 1]]);
+  });
+
+  it("no outro dia o item volta pra lista, com a última vez que foi pego", async () => {
+    const first = await openPurchase(db, caio, DAY);
+    await saveOps(db, first, caio, [pick(gelo, 1.5), pick(agua, 12)]);
+    await saveOps(db, first, duda, [pick(gelo, 1)]);
+    await saveOps(db, first, caio, [{ kind: "unmark", itemId: agua }]);
+    const next = await openPurchase(db, edu, "2026-12-31");
+    expect(await seen(next, edu, gelo)).toMatchObject({ others: [], last: { day: DAY, people: ["Caio", "Duda"] } });
+    expect(stillMissing(await seen(next, edu, gelo))).toBe(1.5);
+    expect((await seen(next, edu, agua)).last).toBeNull();
+    const [water, ice] = await listItems(db, "2026-12-31");
+    expect([water!.last, ice!.missing]).toEqual([null, 1.5]);
+    expect(["2026-12-30", "2026-12-31", "2027-01-02"].map((day) => pickedWhen(ice!.last!, day)))
+      .toEqual(["Pego hoje, por Caio e Duda", "Pego ontem, por Caio e Duda", "Pego 30/12, por Caio e Duda"]);
   });
 
   it("mudar ou tirar da lista base não reescreve a compra guardada", async () => {

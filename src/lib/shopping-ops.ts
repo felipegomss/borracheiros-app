@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { daysBetween, shortDate, type Day } from "./dates";
+import { names } from "./nomes";
 import { round, UNITS } from "./units";
 
 /** O que a tela da compra mostra. Vem do servidor e recebe por cima as marcas que ainda não subiram. */
@@ -16,13 +18,17 @@ export type Snapshot = {
   extras: Extra[];
 };
 
+export type LastPick = { day: Day; people: string[] };
+
 export type SnapshotItem = {
   id: string;
   name: string;
   unit: string | null;
   /** Quanto o grupo precisa ao todo, se alguém disse. */
   quantity: number | null;
-  /** O que os outros pegaram. `here`: nesta mesma compra. */
+  /** A última vez que o item foi pego antes do dia desta compra. Não conta como resolvido: ele volta pra lista. */
+  last: LastPick | null;
+  /** O que os outros pegaram neste dia. `here`: nesta mesma compra. */
   others: { name: string; quantity: number | null; here: boolean }[];
   /** O que eu peguei, ou tirado da compra (por alguém, ou por mim quando `by` é null). */
   mark: { status: "picked" | "skipped"; quantity: number | null; by: string | null } | null;
@@ -77,6 +83,18 @@ const target = (op: Op) => (op.kind === "mark" || op.kind === "unmark" ? op.item
 /** Junta na fila sem acumular: só a última decisão de cada item importa. As que já estão subindo não mudam. */
 export function enqueue(queue: Op[], op: Op, sending = 0): Op[] {
   return [...queue.slice(0, sending), ...queue.slice(sending).filter((old) => target(old) !== target(op)), op];
+}
+
+/** Junta quem pegou no dia mais recente. As linhas saem das compras, então marca desfeita não conta. */
+export function lastPick(rows: { day: Day; name: string }[]): LastPick | null {
+  const day = rows.reduce((max, row) => (row.day > max ? row.day : max), "");
+  return day ? { day, people: [...new Set(rows.filter((row) => row.day === day).map((row) => row.name))] } : null;
+}
+
+/** "Pego hoje, por Ana e Beto", "Pego ontem, por Caio", "Pego 30/12, por Duda". */
+export function pickedWhen({ day, people }: LastPick, today: Day): string {
+  const ago = daysBetween(day, today);
+  return `Pego ${ago === 0 ? "hoje" : ago === 1 ? "ontem" : shortDate(day)}, por ${names(people)}`;
 }
 
 type Taken = { quantity: number | null }[];

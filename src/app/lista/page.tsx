@@ -6,23 +6,15 @@ import { Acoes, Certo, Etiqueta, Tela } from "@/components/tela";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
 import { currentPurchase, listItems, type ListItem } from "@/lib/shopping";
-import { totalTaken } from "@/lib/shopping-ops";
-import { today } from "@/lib/dates";
-import { firstName, names } from "@/lib/nomes";
-import { amountLabel, quantityLabel, unitLabel } from "@/lib/units";
+import { pickedWhen } from "@/lib/shopping-ops";
+import { today, type Day } from "@/lib/dates";
+import { names } from "@/lib/nomes";
+import { amountLabel, unitLabel } from "@/lib/units";
 import { goShopping } from "./actions";
 
 export const metadata: Metadata = { title: "Lista" };
 
-function whoTook(taken: ListItem["taken"], unit: string | null) {
-  const people = [...new Set(taken.map((t) => t.name))];
-  if (people.length > 1 && taken.every((t) => t.quantity === null)) return `${names(people)} pegaram`;
-  return people
-    .map((name) => `${firstName(name)} pegou ${quantityLabel(totalTaken(taken.filter((t) => t.name === name)), unit)}`.trim())
-    .join(", ");
-}
-
-function ItemRow({ item, numbers }: { item: ListItem; numbers: boolean }) {
+function ItemRow({ item, numbers, now }: { item: ListItem; numbers: boolean; now: Day }) {
   const done = item.missing === 0;
   return (
     <li className={`flex ${numbers ? "min-h-15.5" : "min-h-13"} items-center gap-3.5 px-5`}>
@@ -35,9 +27,9 @@ function ItemRow({ item, numbers }: { item: ListItem; numbers: boolean }) {
       )}
       <span className="min-w-0 flex-1 py-1.5">
         <span className={`block text-lg leading-tight font-semibold break-words ${done ? "text-tinta-suave" : ""}`}>{item.name}</span>
-        {item.taken.length > 0 && <span className="block text-sm text-tinta-suave">{whoTook(item.taken, item.unit)}</span>}
+        {item.last && <span className="block text-sm text-tinta-suave">{pickedWhen(item.last, now)}</span>}
       </span>
-      {item.missing !== null && item.missing > 0 && item.taken.length > 0 && (
+      {item.missing !== null && item.missing > 0 && item.missing !== item.quantity && (
         <span className="shrink-0 text-sm font-bold text-secao">
           {item.missing === 1 ? "falta" : "faltam"} {amountLabel(item.missing)}
         </span>
@@ -49,7 +41,8 @@ function ItemRow({ item, numbers }: { item: ListItem; numbers: boolean }) {
 export default async function ListPage() {
   await requireMember();
   const db = await getDb();
-  const [items, open] = await Promise.all([listItems(db), currentPurchase(db, today())]);
+  const now = today();
+  const [items, open] = await Promise.all([listItems(db, now), currentPurchase(db, now)]);
   const missing = items.filter((item) => item.missing !== 0);
   const done = items.filter((item) => item.missing === 0);
 
@@ -74,7 +67,7 @@ export default async function ListPage() {
         <div>
           <h1 className="letreiro text-[2.875rem] text-secao">LISTA</h1>
           <p className="mt-1.5">
-            {items.length === 0 ? "O que o grupo precisa comprar." : missing.length === 0 ? "Está tudo comprado." : `Faltam ${missing.length} de ${items.length}.`}
+            {items.length === 0 ? "O que o grupo precisa comprar." : missing.length === 0 ? "Tudo pego hoje." : done.length === 0 ? `${items.length} itens.` : `Faltam ${missing.length} de ${items.length} hoje.`}
           </p>
         </div>
         <Link href="/compras" className="-mr-1 flex min-h-11 items-center gap-0.5 font-bold text-secao">
@@ -82,11 +75,11 @@ export default async function ListPage() {
         </Link>
       </header>
       {items.length === 0 && <p className="px-5 py-4 text-lg">A lista ainda está vazia.</p>}
-      <ul>{missing.map((item) => <ItemRow key={item.id} item={item} numbers={numbers} />)}</ul>
+      <ul>{missing.map((item) => <ItemRow key={item.id} item={item} numbers={numbers} now={now} />)}</ul>
       {done.length > 0 && (
         <>
-          <h2 className="px-5 pt-6 pb-1 font-bold">Já comprado</h2>
-          <ul>{done.map((item) => <ItemRow key={item.id} item={item} numbers={numbers} />)}</ul>
+          <h2 className="px-5 pt-6 pb-1 font-bold">Pegos hoje</h2>
+          <ul>{done.map((item) => <ItemRow key={item.id} item={item} numbers={numbers} now={now} />)}</ul>
         </>
       )}
     </Tela>

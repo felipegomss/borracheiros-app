@@ -6,7 +6,7 @@ import { ChevronLeftIcon, MinusIcon, PlusIcon, Undo2Icon, XIcon } from "lucide-r
 import { continuePurchase, finishPurchase } from "@/app/lista/actions";
 import { shortDate } from "@/lib/dates";
 import { firstName, names } from "@/lib/nomes";
-import { stillMissing, totalTaken, type Snapshot, type SnapshotItem } from "@/lib/shopping-ops";
+import { pickedWhen, stillMissing, totalTaken, type Snapshot, type SnapshotItem } from "@/lib/shopping-ops";
 import { amountLabel, parseQuantity, quantityLabel, round, stepFor, unitLabel, type Unit } from "@/lib/units";
 import { Campo, CampoQuantidade } from "./campos";
 import { Folha, type FormState } from "./folha";
@@ -19,7 +19,7 @@ const DOUBLE_TAP_MS = 300;
 const verb = (people: string[], one: string, many: string) => `${names(people)} ${people.length > 1 ? many : one}`;
 const unique = (people: string[]) => [...new Set(people)];
 
-/** "Beto pegou 2 kg", "Ana e Beto pegaram". Em compra passada, "já pegou". */
+/** "Beto pegou 2 kg", "Ana e Beto pegaram". Em outra compra do mesmo dia, "já pegou". */
 const whoElse = (item: SnapshotItem) => {
   if (item.others.length === 0) return "";
   const past = item.others.every((o) => !o.here) ? "já " : "";
@@ -251,7 +251,9 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
                 <Falta missing={stillMissing(item)} unit={item.unit} wide={numbers} />
                 <span className="min-w-0 flex-1">
                   <span className="block text-xl leading-tight font-semibold break-words">{item.name}</span>
-                  {item.others.length > 0 && <span className="block text-sm text-tinta-suave">{whoElse(item)}</span>}
+                  {(item.others.length > 0 || item.last) && (
+                    <span className="block text-sm text-tinta-suave">{whoElse(item) || pickedWhen(item.last!, purchase.day)}</span>
+                  )}
                 </span>
               </button>
               <button type="button" aria-label={`Tirar ${item.name} desta compra`} onClick={() => send({ kind: "mark", itemId: item.id, status: "skipped", quantity: stillMissing(item) || null })} className="flex w-14 items-center justify-center text-tinta-suave">

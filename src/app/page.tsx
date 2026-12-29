@@ -9,7 +9,7 @@ import { getDb } from "@/db";
 import { currentMember } from "@/lib/auth";
 import { clock, dayNumber, daysBetween, longDate, pickDay, shortTime, today, tripDays, until, weekday } from "@/lib/dates";
 import { listEvents } from "@/lib/plans";
-import { listItems } from "@/lib/shopping";
+import { currentPurchase, listItems } from "@/lib/shopping";
 
 type Event = Awaited<ReturnType<typeof listEvents>>[number];
 
@@ -27,8 +27,8 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   }
 
   const db = await getDb();
-  const [events, items, query] = await Promise.all([listEvents(db), listItems(db), searchParams]);
   const now = today();
+  const [events, items, open, query] = await Promise.all([listEvents(db), listItems(db, now), currentPurchase(db, now), searchParams]);
   const time = clock();
   const days = tripDays(events.map((e) => e.day), now);
   const day = pickDay(days, query.dia, now);
@@ -65,10 +65,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             </li>
           ))}
         </ul>
-        {missing > 0 && day >= now && (
+        {day >= now && (
           <Link href="/lista" className="botao mt-3.5 bg-lista text-white">
             <ShoppingBasketIcon aria-hidden="true" className="size-5" />
-            Abrir a lista, {missing === 1 ? "falta 1" : `faltam ${missing}`}
+            {open && missing ? `Compra aberta, ${missing === 1 ? "falta 1" : `faltam ${missing}`}` : "Abrir a lista"}
           </Link>
         )}
       </section>
