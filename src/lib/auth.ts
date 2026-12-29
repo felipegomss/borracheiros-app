@@ -7,9 +7,11 @@ import { closeSession, memberByToken, SESSION_DAYS } from "./members";
 
 const COOKIE = "borracheiros_sessao";
 
+export const sessionToken = async () => (await cookies()).get(COOKIE)?.value;
+
 /** Quem está usando este aparelho. Toda página e toda action com dados do grupo começa por aqui. */
 export const currentMember = cache(async () => {
-  const token = (await cookies()).get(COOKIE)?.value;
+  const token = await sessionToken();
   if (!token || !hasDatabase) return null;
   return memberByToken(await getDb(), token);
 });

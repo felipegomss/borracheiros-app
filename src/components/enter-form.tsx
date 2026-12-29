@@ -2,44 +2,23 @@
 
 import { useActionState, useState } from "react";
 import { enter, login } from "@/app/actions";
+import { CampoSenha } from "./campo-senha";
 
-function Senha({ nova = false }: { nova?: boolean }) {
-  const [show, setShow] = useState(false);
-  return (
-    <div>
-      <label htmlFor="senha" className="block font-semibold">{nova ? "Cria a sua senha" : "Sua senha"}</label>
-      <div className="relative mt-1.5">
-        <input
-          id="senha"
-          name="senha"
-          type={show ? "text" : "password"}
-          required
-          minLength={nova ? 6 : undefined}
-          maxLength={100}
-          autoComplete={nova ? "new-password" : "current-password"}
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          aria-describedby="ajuda erro"
-          className="campo pr-24"
-        />
-        <button type="button" aria-pressed={show} onClick={() => setShow(!show)} className="absolute inset-y-0 right-0 px-4 font-semibold text-secao">
-          {show ? "Esconder" : "Mostrar"}
-        </button>
-      </div>
-      <p id="ajuda" className="mt-2 text-sm text-tinta-suave">
-        {nova ? "Pelo menos 6 letras ou números. Você vai usar em qualquer celular." : "Esqueceu? Pede no grupo pra zerarem e cria outra pelo convite."}
-      </p>
-    </div>
-  );
-}
+const Senha = ({ nova = false }: { nova?: boolean }) => (
+  <CampoSenha
+    label={nova ? "Cria a sua senha" : "Sua senha"}
+    name="senha"
+    nova={nova}
+    hint={nova ? "Pelo menos 6 letras ou números. Você vai usar em qualquer celular." : "Esqueceu? Pede no grupo pra zerarem e cria outra pelo convite."}
+  />
+);
 
 const Entrar = ({ pending, label = "Entrar" }: { pending: boolean; label?: string }) => (
   <button disabled={pending} className="botao botao-secao w-full">{pending ? "Entrando…" : label}</button>
 );
 
 const Erro = ({ children }: { children?: string }) => (
-  <p id="erro" role="alert" className="min-h-6 font-semibold text-alerta">{children}</p>
+  <p role="alert" className="min-h-6 font-semibold text-alerta">{children}</p>
 );
 
 /** Pelo convite: nome na lista fechada, e a senha de cada um. */

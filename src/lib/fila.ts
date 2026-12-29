@@ -1,4 +1,5 @@
 import type { Op, Snapshot } from "./shopping-ops";
+import type { Presence } from "./shopping";
 
 /**
  * O que a compra guarda no aparelho: a fila de marcas que ainda não subiram e a
@@ -6,6 +7,8 @@ import type { Op, Snapshot } from "./shopping-ops";
  */
 const QUEUE = "compra:";
 const LAST = "compra-vista:";
+/** Saiu da compra sem fechar e o servidor ainda não sabe. */
+const LEFT = "compra-saiu:";
 /** Páginas de compra guardadas pra abrir sem sinal. O sw.js usa o mesmo nome. */
 export const PAGES = "borracheiros-compras";
 export const TIMEOUT_MS = 10_000;
@@ -44,24 +47,55 @@ export function writeLast(purchase: string, me: string, snapshot: Snapshot) {
   write(`${LAST}${purchase}:${me}`, snapshot);
 }
 
-/** Filas esquecidas de compras que não estão na tela. */
-export function pendingQueues(): { purchase: string; me: string; ops: Op[] }[] {
+export const setLeft = (purchase: string, me: string, left: boolean) => write(`${LEFT}${purchase}:${me}`, left || null);
+
+/** O que desta pessoa ainda não subiu, compra por compra. A fila de quem mais usou o aparelho espera ela entrar. */
+function waitingFor(me: string): { purchase: string; ops: Op[]; left: boolean }[] {
   try {
-    return Object.keys(localStorage).flatMap((key) => {
-      const [, purchase, me] = key.match(/^compra:([0-9a-f-]{36}):([0-9a-f-]{36})$/) ?? [];
-      const ops = purchase && me ? readQueue(purchase, me) : [];
-      return ops.length ? [{ purchase: purchase!, me: me!, ops }] : [];
-    });
+    const mine = Object.keys(localStorage).flatMap((key) => key.match(/^compra(?:-saiu)?:([0-9a-f-]{36}):([0-9a-f-]{36})$/) ?? []);
+    const ids = new Set<string>();
+    for (let i = 0; i < mine.length; i += 3) if (mine[i + 2] === me) ids.add(mine[i + 1]!);
+    return [...ids].map((purchase) => ({ purchase, ops: readQueue(purchase, me), left: read(`${LEFT}${purchase}:${me}`) === true }));
   } catch {
     return [];
   }
 }
 
-export const postOps = (purchase: string, me: string, ops: Op[]) =>
+export const waitingMarks = (me: string) => waitingFor(me).reduce((sum, w) => sum + w.ops.length, 0);
+
+let flushing: Promise<boolean> | null = null;
+/** Sobe tudo o que falta desta pessoa. Devolve true se alguma coisa subiu. Sem sinal, fica guardado. */
+export function flush(me: string): Promise<boolean> {
+  flushing ??= (async () => {
+    let changed = false;
+    try {
+      for (const { purchase, ops, left } of waitingFor(me)) {
+        const res = await postOps(purchase, me, ops, left ? "out" : undefined);
+        // 404 e 400 não têm conserto; 401 e 403 esperam a pessoa certa entrar de novo.
+        if (!res.ok && res.status !== 404 && res.status !== 400) continue;
+        writeQueue(purchase, me, []);
+        setLeft(purchase, me, false);
+        changed = true;
+      }
+    } catch {
+      // Sem sinal: tenta de novo daqui a pouco.
+    }
+    return changed;
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
+
+/** Sai do mercado sem fechar a compra, levando junto as marcas que faltavam subir. */
+export async function leavePurchase(purchase: string, me: string): Promise<void> {
+  setLeft(purchase, me, true);
+  await Promise.race([flush(me), new Promise((resolve) => setTimeout(resolve, 5000))]);
+}
+
+export const postOps = (purchase: string, me: string, ops: Op[], presence?: Presence) =>
   fetch(`/api/compras/${purchase}`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ me, ops }),
+    body: JSON.stringify({ me, ops, presence }),
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
 

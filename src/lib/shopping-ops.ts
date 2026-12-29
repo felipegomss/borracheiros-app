@@ -10,7 +10,7 @@ export type Snapshot = {
   /** Hora do servidor, pra saber qual cópia é a mais nova. */
   at: number;
   owner: { id: string; name: string };
-  /** Quem mais já marcou algo nesta compra. */
+  /** Quem mais está nesta compra, ou já marcou algo nela. */
   others: string[];
   closed: boolean;
   closedBy: string | null;

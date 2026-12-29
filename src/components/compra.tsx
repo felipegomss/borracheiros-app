@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { ChevronLeftIcon, MinusIcon, PlusIcon, Undo2Icon, XIcon } from "lucide-react";
 import { continuePurchase, finishPurchase } from "@/app/lista/actions";
 import { shortDate } from "@/lib/dates";
@@ -32,9 +33,11 @@ const alsoTook = (item: SnapshotItem) => {
 };
 
 export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
-  const { purchase, send, sync, waiting, online, gone } = useCompra(initial, me);
+  const { purchase, send, sync, leave, waiting, online, gone } = useCompra(initial, me);
   const [closing, startClosing] = useTransition();
+  const [leavingNow, startLeaving] = useTransition();
   const [sure, setSure] = useState(false);
+  const router = useRouter();
   const [open, setOpen] = useState<string | null>(null);
   /** Ids na ordem em que entraram no carrinho, o último primeiro: errou o toque, o item está logo ali. */
   const [recent, setRecent] = useState<string[]>([]);
@@ -102,6 +105,13 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
       if (await sync()) await finishPurchase(purchase.id);
     });
 
+  const goOut = () =>
+    startLeaving(async () => {
+      await leave();
+      router.push("/lista");
+      router.refresh();
+    });
+
   if (gone !== "nunca") {
     return (
       <Tela section="lista">
@@ -139,6 +149,11 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
     <Tela
       section="lista"
       nav={false}
+      top={
+        <Link href="/lista" className="-ml-2 inline-flex min-h-11 items-center gap-0.5 pr-3 font-bold text-secao">
+          <ChevronLeftIcon aria-hidden="true" className="size-5" />Lista
+        </Link>
+      }
       band={
         <>
           <section aria-label="No carrinho" className="pt-4">
@@ -211,9 +226,6 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
         </>
       }
     >
-      <Link href="/lista" className="ml-3 inline-flex min-h-11 items-center gap-0.5 pr-3 font-bold text-secao">
-        <ChevronLeftIcon aria-hidden="true" className="size-5" />Sair sem fechar
-      </Link>
       <header className="flex items-end justify-between gap-4 px-5 pb-2">
         <div className="min-w-0">
           <h1 className="letreiro text-[3.75rem] text-secao">{shortDate(purchase.day)}</h1>
@@ -238,7 +250,7 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-xl leading-tight font-semibold break-words line-through decoration-2">{item.name}</span>
-                  <span className="block text-sm">{out ? `${firstName(item.mark!.by!)} tirou da compra` : whoElse(item)}</span>
+                  <span className="block text-sm first-letter:uppercase">{out ? `${firstName(item.mark!.by!)} tirou da compra` : whoElse(item)}</span>
                 </span>
               </span>
               <button type="button" aria-label={`${out ? "Voltar" : "Pegar mais"}: ${item.name}`} onClick={() => (out ? send({ kind: "unmark", itemId: item.id }) : pick(item))} className="min-h-12 shrink-0 px-2 font-bold text-secao">
@@ -252,7 +264,7 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
                 <span className="min-w-0 flex-1">
                   <span className="block text-xl leading-tight font-semibold break-words">{item.name}</span>
                   {(item.others.length > 0 || item.last) && (
-                    <span className="block text-sm text-tinta-suave">{whoElse(item) || pickedWhen(item.last!, purchase.day)}</span>
+                    <span className="block text-sm text-tinta-suave first-letter:uppercase">{whoElse(item) || pickedWhen(item.last!, purchase.day)}</span>
                   )}
                 </span>
               </button>
@@ -278,6 +290,9 @@ export function Compra({ initial, me }: { initial: Snapshot; me: string }) {
           <Linha key={item.id} name={item.name} note={item.mark?.by ? `${firstName(item.mark.by)} tirou` : ""} action="Voltar" onClick={() => send({ kind: "unmark", itemId: item.id })} />
         ))}
       </Dobra>
+      <button type="button" onClick={goOut} disabled={leavingNow} className="mx-5 mt-5 min-h-12 font-semibold text-tinta-suave underline underline-offset-4">
+        {leavingNow ? "Saindo…" : "Sair sem fechar"}
+      </button>
     </Tela>
   );
 }

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { InviteButton } from "@/components/invite-button";
-import { Sair } from "@/components/sair";
 import { Tela } from "@/components/tela";
 import { ZerarSenha } from "@/components/zerar-senha";
 import { getDb } from "@/db";
@@ -34,7 +33,6 @@ export default async function GroupPage() {
       </ul>
       <div className="px-5 pt-6">
         {code && <InviteButton path={`/entrar/${encodeURIComponent(code)}`} />}
-        <Sair />
       </div>
     </Tela>
   );

@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { ShoppingBasketIcon, UsersIcon } from "lucide-react";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { ShoppingBasketIcon } from "lucide-react";
 import { Atualizar } from "@/components/atualizar";
 import { LoginForm } from "@/components/enter-form";
 import { Placa } from "@/components/placa";
@@ -14,7 +16,8 @@ import { currentPurchase, listItems } from "@/lib/shopping";
 type Event = Awaited<ReturnType<typeof listEvents>>[number];
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ dia?: string | string[] }> }) {
-  if (!(await currentMember())) {
+  const me = await currentMember();
+  if (!me) {
     return (
       <>
         <Placa>O app da viagem.</Placa>
@@ -28,7 +31,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
   const db = await getDb();
   const now = today();
-  const [events, items, open, query] = await Promise.all([listEvents(db), listItems(db, now), currentPurchase(db, now), searchParams]);
+  const [events, items, open, query] = await Promise.all([listEvents(db), listItems(db, now, me.id), currentPurchase(db, now, me.id), searchParams]);
+  // Abriu o app no meio do mercado: vai direto, sem piscar esta tela. O resto está em components/aqui.tsx.
+  if (open?.mine && !open.stale && !query.dia && (await headers()).get("sec-fetch-dest") === "document") redirect(`/compras/${open.id}`);
   const time = clock();
   const days = tripDays(events.map((e) => e.day), now);
   const day = pickDay(days, query.dia, now);
@@ -107,9 +112,6 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </ul>
         </section>
       )}
-      <Link href="/grupo" className="mx-5 mt-5 flex min-h-12 w-fit items-center gap-2 font-bold text-secao">
-        <UsersIcon aria-hidden="true" className="size-5" />Grupo
-      </Link>
     </Tela>
   );
 }

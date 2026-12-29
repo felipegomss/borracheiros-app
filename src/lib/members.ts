@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { members, sessions } from "@/db/schema";
 import { checkPassword, hashPassword, PASSWORD_MAX, PASSWORD_MIN } from "./password";
@@ -50,10 +50,14 @@ async function newSession(db: Db, memberId: string): Promise<string> {
   return token;
 }
 
+const invalid = (password: string) =>
+  password.length < PASSWORD_MIN ? `A senha precisa de pelo menos ${PASSWORD_MIN} letras ou números.`
+  : password.length > PASSWORD_MAX ? `Usa uma senha de até ${PASSWORD_MAX} letras.` : null;
+
 /** Primeiro acesso, ou depois de a senha ser zerada. Quem já tem senha não é tomado por aqui. Devolve a sessão. */
 export async function createPassword(db: Db, memberId: string, password: string): Promise<Result<string>> {
-  if (password.length < PASSWORD_MIN) return fail(`A senha precisa de pelo menos ${PASSWORD_MIN} letras ou números.`);
-  if (password.length > PASSWORD_MAX) return fail(`Usa uma senha de até ${PASSWORD_MAX} letras.`);
+  const bad = invalid(password);
+  if (bad) return fail(bad);
   const passwordHash = await hashPassword(password);
   return db.transaction(async (tx) => {
     const [mine] = await tx
@@ -67,26 +71,44 @@ export async function createPassword(db: Db, memberId: string, password: string)
   });
 }
 
-/** Entra com a senha. Depois de 5 erros seguidos, espera 1 minuto, depois 2, 4, até 15. Devolve a sessão. */
-export function signInWith(db: Db, memberId: string, password: string): Promise<Result<string>> {
-  return db.transaction(async (tx) => {
-    // A linha fica presa até o fim: tentativas ao mesmo tempo entram em fila e contam todas.
-    const [member] = await tx.select().from(members).where(eq(members.id, memberId)).for("update");
-    if (!member?.passwordHash) return fail(WRONG);
-    const wait = member.lockedUntil ? Math.ceil((member.lockedUntil.getTime() - Date.now()) / 60_000) : 0;
-    if (wait > 0) return fail(`Muitas tentativas. Espera ${wait === 1 ? "1 minuto" : `${wait} minutos`} e tenta de novo.`);
+/** Confere a senha e devolve o erro, se houver. Depois de 5 erros seguidos, espera 1 minuto, depois 2, 4, até 15. */
+async function verify(tx: Db, memberId: string, password: string, wrong: string): Promise<string | null> {
+  // A linha fica presa até o fim: tentativas ao mesmo tempo entram em fila e contam todas.
+  const [member] = await tx.select().from(members).where(eq(members.id, memberId)).for("update");
+  if (!member?.passwordHash) return wrong;
+  const wait = member.lockedUntil ? Math.ceil((member.lockedUntil.getTime() - Date.now()) / 60_000) : 0;
+  if (wait > 0) return `Muitas tentativas. Espera ${wait === 1 ? "1 minuto" : `${wait} minutos`} e tenta de novo.`;
 
-    if (password.length > PASSWORD_MAX || !(await checkPassword(password, member.passwordHash))) {
-      const failed = member.failedLogins + 1;
-      const minutes = failed < FREE_TRIES ? 0 : Math.min(LONGEST_WAIT_MIN, 2 ** Math.min(failed - FREE_TRIES, 10));
-      await tx
-        .update(members)
-        .set({ failedLogins: failed, lockedUntil: minutes ? new Date(Date.now() + minutes * 60_000) : null })
-        .where(eq(members.id, memberId));
-      return fail(WRONG);
-    }
-    await tx.update(members).set({ failedLogins: 0, lockedUntil: null }).where(eq(members.id, memberId));
-    return { ok: true as const, value: await newSession(tx as unknown as Db, memberId) };
+  const right = password.length <= PASSWORD_MAX && (await checkPassword(password, member.passwordHash));
+  const failed = right ? 0 : member.failedLogins + 1;
+  const minutes = failed < FREE_TRIES ? 0 : Math.min(LONGEST_WAIT_MIN, 2 ** Math.min(failed - FREE_TRIES, 10));
+  await tx
+    .update(members)
+    .set({ failedLogins: failed, lockedUntil: minutes ? new Date(Date.now() + minutes * 60_000) : null })
+    .where(eq(members.id, memberId));
+  return right ? null : wrong;
+}
+
+/** Entra com a senha. Devolve a sessão. */
+export function signInWith(db: Db, memberId: string, password: string): Promise<Result<string>> {
+  return db.transaction(async (trx) => {
+    const tx = trx as unknown as Db;
+    const wrong = await verify(tx, memberId, password, WRONG);
+    return wrong ? fail(wrong) : { ok: true as const, value: await newSession(tx, memberId) };
+  });
+}
+
+/** Troca a própria senha, sabendo a atual. Os outros aparelhos saem; este continua. */
+export async function changePassword(db: Db, memberId: string, current: string, next: string, token: string): Promise<Result<null>> {
+  const bad = invalid(next);
+  if (bad) return fail(bad);
+  const passwordHash = await hashPassword(next);
+  return db.transaction(async (tx) => {
+    const wrong = await verify(tx as unknown as Db, memberId, current, "A senha atual não bate. Confere e tenta de novo.");
+    if (wrong) return fail(wrong);
+    await tx.update(members).set({ passwordHash, passwordSetAt: new Date() }).where(eq(members.id, memberId));
+    await tx.delete(sessions).where(and(eq(sessions.memberId, memberId), ne(sessions.tokenHash, hash(token))));
+    return { ok: true as const, value: null };
   });
 }
 

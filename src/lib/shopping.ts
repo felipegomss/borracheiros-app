@@ -1,9 +1,14 @@
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@/db";
-import { items, members, purchaseItems, purchases } from "@/db/schema";
+import { items, members, purchaseItems, purchasePeople, purchases } from "@/db/schema";
 import type { Day } from "./dates";
 import { lastPick, missingAmount, type LastPick, type Op, type Snapshot } from "./shopping-ops";
+
+/** Compra aberta sem ninguém entrar nem marcar por esse tempo foi esquecida: o app para de levar as pessoas pra ela. */
+export const STALE_HOURS = 3;
+/** "in": a pessoa está com a compra na tela. "out": saiu do mercado sem fechar. */
+export type Presence = "in" | "out";
 
 export type ListItem = {
   id: string;
@@ -16,10 +21,13 @@ export type ListItem = {
   last: LastPick | null;
 };
 
-function pickedRows(db: Db, except?: string) {
+/** `me` aparece como "você", nunca pelo nome. */
+const nameFor = (me: string) => sql<string>`case when ${members.id} = ${me} then 'você' else ${members.name} end`;
+
+function pickedRows(db: Db, me: string, except?: string) {
   return db
     .select({
-      itemId: purchaseItems.itemId, quantity: purchaseItems.quantity, day: purchases.day, name: members.name,
+      itemId: purchaseItems.itemId, quantity: purchaseItems.quantity, day: purchases.day, name: nameFor(me),
     })
     .from(purchaseItems)
     .innerJoin(purchases, eq(purchases.id, purchaseItems.purchaseId))
@@ -32,43 +40,85 @@ const activeItems = (db: Db) =>
   db.select().from(items).where(isNull(items.archivedAt)).orderBy(asc(items.createdAt), asc(items.name));
 
 /** A lista vale pra viagem toda: o que foi pego num dia volta a faltar no outro, com o aviso de quando foi. */
-export async function listItems(db: Db, today: Day): Promise<ListItem[]> {
-  const [all, picked] = await Promise.all([activeItems(db), pickedRows(db)]);
+export async function listItems(db: Db, today: Day, me: string): Promise<ListItem[]> {
+  const [all, picked] = await Promise.all([activeItems(db), pickedRows(db, me)]);
   return all.map(({ id, name, unit, quantity }) => {
     const taken = picked.filter((p) => p.itemId === id);
     return { id, name, unit, quantity, missing: missingAmount(quantity, taken.filter((p) => p.day === today)), last: lastPick(taken) };
   });
 }
 
-const openToday = (db: Db, day: Day) =>
+/** A compra aberta hoje. Se houver mais de uma, a que a pessoa está fazendo; senão, a mais nova. */
+const openToday = (db: Db, day: Day, me: string) =>
   db
-    .select({ id: purchases.id })
+    .select({ id: purchases.id, createdAt: purchases.createdAt })
     .from(purchases)
+    .leftJoin(purchasePeople, and(eq(purchasePeople.purchaseId, purchases.id), eq(purchasePeople.memberId, me), isNull(purchasePeople.leftAt)))
     .where(and(isNull(purchases.closedAt), eq(purchases.day, day)))
-    .orderBy(desc(purchases.createdAt))
+    .orderBy(sql`${purchasePeople.memberId} is null`, desc(purchases.createdAt))
     .limit(1);
+
+/** Quem está no mercado agora, na ordem em que chegou. */
+const peopleIn = (db: Db, purchaseId: string) =>
+  db
+    .select({ id: members.id, name: members.name, joinedAt: purchasePeople.joinedAt })
+    .from(purchasePeople)
+    .innerJoin(members, eq(members.id, purchasePeople.memberId))
+    .where(and(eq(purchasePeople.purchaseId, purchaseId), isNull(purchasePeople.leftAt)))
+    .orderBy(asc(purchasePeople.joinedAt), asc(members.name));
+
+async function join(db: Db, purchaseId: string, me: string): Promise<void> {
+  const now = { joinedAt: new Date(), leftAt: null };
+  await db
+    .insert(purchasePeople)
+    .values({ purchaseId, memberId: me, ...now })
+    .onConflictDoUpdate({ target: [purchasePeople.purchaseId, purchasePeople.memberId], set: now });
+}
 
 /**
  * Vai ao mercado. Se já tem compra aberta hoje, entra nela junto com os outros;
  * `separate` abre outra. Compra esquecida aberta em outro dia é fechada.
  */
 export async function openPurchase(db: Db, memberId: string, day: Day, separate = false): Promise<string> {
-  return db.transaction(async (tx) => {
+  return db.transaction(async (trx) => {
+    const tx = trx as unknown as Db;
     // Trava curta: duas pessoas chegando juntas entram na mesma compra.
     await tx.execute(sql`select pg_advisory_xact_lock(7002)`);
     await tx.update(purchases).set({ closedAt: new Date() }).where(and(isNull(purchases.closedAt), lt(purchases.day, day)));
-    const [open] = separate ? [] : await openToday(tx as unknown as Db, day);
-    if (open) return open.id;
-    const [created] = await tx.insert(purchases).values({ memberId, day }).returning({ id: purchases.id });
-    return created!.id;
+    const [open] = separate ? [] : await openToday(tx, day, memberId);
+    const id = open?.id ?? (await tx.insert(purchases).values({ memberId, day }).returning({ id: purchases.id }))[0]!.id;
+    // Quem abre outra separada sai da que estava.
+    if (separate) await tx.update(purchasePeople).set({ leftAt: new Date() }).where(and(eq(purchasePeople.memberId, memberId), isNull(purchasePeople.leftAt)));
+    await join(tx, id, memberId);
+    return id;
   });
 }
 
-/** Compra aberta hoje e quem está nela, pra tela da lista chamar pra entrar. */
-export async function currentPurchase(db: Db, day: Day): Promise<{ id: string; people: string[] } | null> {
-  const [open] = await openToday(db, day);
-  const [purchase] = open ? (await listPurchases(db)).filter((p) => p.id === open.id) : [];
-  return purchase ? { id: purchase.id, people: purchase.people } : null;
+export type Market = {
+  id: string;
+  /** Eu estou nessa compra. */
+  mine: boolean;
+  /** Os outros que estão nela agora. */
+  others: string[];
+  /** Parada há horas: pergunta se quer fechar em vez de levar pra lá. */
+  stale: boolean;
+};
+
+/** A compra aberta hoje, do ponto de vista de `me`. */
+export async function currentPurchase(db: Db, day: Day, me: string): Promise<Market | null> {
+  const [open] = await openToday(db, day, me);
+  if (!open) return null;
+  const [people, [last]] = await Promise.all([
+    peopleIn(db, open.id),
+    db.select({ at: purchaseItems.createdAt }).from(purchaseItems).where(eq(purchaseItems.purchaseId, open.id)).orderBy(desc(purchaseItems.createdAt)).limit(1),
+  ]);
+  const moved = Math.max(...[open.createdAt, last?.at, ...people.map((p) => p.joinedAt)].flatMap((at) => at?.getTime() ?? []));
+  return {
+    id: open.id,
+    mine: people.some((p) => p.id === me),
+    others: people.filter((p) => p.id !== me).map((p) => p.name),
+    stale: Date.now() - moved > STALE_HOURS * 3_600_000,
+  };
 }
 
 /** A compra vista por `me`: o que é meu fica em `mark`, o dos outros em `others`. */
@@ -76,7 +126,8 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
   const closer = alias(members, "closer");
   const [purchase] = await db
     .select({
-      id: purchases.id, day: purchases.day, closedAt: purchases.closedAt, ownerId: members.id, owner: members.name, closedBy: closer.name,
+      id: purchases.id, day: purchases.day, closedAt: purchases.closedAt, ownerId: members.id, owner: members.name,
+      closedBy: sql<string | null>`case when ${purchases.closedBy} = ${me} then 'Você' else ${closer.name} end`,
     })
     .from(purchases)
     .innerJoin(members, eq(members.id, purchases.memberId))
@@ -86,9 +137,10 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
   if (!purchase) return null;
 
   const at = Date.now();
-  const [base, before, rows] = await Promise.all([
+  const [base, before, inside, rows] = await Promise.all([
     activeItems(db),
-    pickedRows(db, purchaseId),
+    pickedRows(db, me, purchaseId),
+    peopleIn(db, purchaseId),
     db
       .select({ row: purchaseItems, who: members.name })
       .from(purchaseItems)
@@ -110,7 +162,7 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
     at,
     day: purchase.day,
     owner: { id: purchase.ownerId, name: purchase.owner },
-    others: [...new Set(here.flatMap((row) => row.by ?? []))],
+    others: [...new Set([...inside.filter((p) => p.id !== me).map((p) => p.name), ...here.flatMap((row) => row.by ?? [])])],
     closed: purchase.closedAt !== null,
     closedBy: purchase.closedBy,
     items: [...base, ...gone.values()].map(({ id, name, unit, quantity }) => {
@@ -138,11 +190,12 @@ export async function getSnapshot(db: Db, purchaseId: string, me: string): Promi
  * compra e devolver pra lista valem pra todos. Vale também em compra fechada: quem
  * marcou sem sinal não pode perder o que pegou porque outra pessoa fechou antes.
  */
-export async function saveOps(db: Db, purchaseId: string, me: string, ops: Op[]): Promise<boolean> {
-  return db.transaction(async (tx) => {
+export async function saveOps(db: Db, purchaseId: string, me: string, ops: Op[], presence?: Presence): Promise<boolean> {
+  return db.transaction(async (trx) => {
+    const tx = trx as unknown as Db;
     // Com a compra presa, os toques de todo mundo entram um de cada vez.
     const [purchase] = await tx
-      .select({ id: purchases.id })
+      .select({ closedAt: purchases.closedAt })
       .from(purchases)
       .where(eq(purchases.id, purchaseId))
       .for("update");
@@ -187,20 +240,36 @@ export async function saveOps(db: Db, purchaseId: string, me: string, ops: Op[])
         .values({ purchaseId, itemId: item.id, memberId: me, ...change })
         .onConflictDoUpdate({ target: [purchaseItems.purchaseId, purchaseItems.itemId, purchaseItems.memberId], set: change });
     }
+    if (presence === "in" && !purchase.closedAt) await join(tx, purchaseId, me);
+    if (presence === "out") await leave(tx, purchaseId, me);
     return true;
   });
 }
 
-/** Fecha pra todos. Nada é apagado: marca que alguém fez sem sinal ainda pode chegar depois. */
-export async function closePurchase(db: Db, purchaseId: string, me: string): Promise<void> {
+const hasPicks = async (db: Db, purchaseId: string) =>
+  (await db.select({ id: purchaseItems.id }).from(purchaseItems).where(and(eq(purchaseItems.purchaseId, purchaseId), eq(purchaseItems.status, "picked"))).limit(1)).length > 0;
+
+/** Sai sem fechar. Quando o último sai e ninguém pegou nada, a compra fecha vazia e some do registro. */
+async function leave(db: Db, purchaseId: string, me: string): Promise<void> {
+  await db.update(purchasePeople).set({ leftAt: new Date() }).where(and(eq(purchasePeople.purchaseId, purchaseId), eq(purchasePeople.memberId, me)));
+  if ((await peopleIn(db, purchaseId)).length === 0 && !(await hasPicks(db, purchaseId))) await closePurchase(db, purchaseId, me);
+}
+
+/**
+ * Fecha pra todos e diz se ficou algo no registro. Compra vazia só some das telas
+ * (listPurchases): se chegar uma marca feita sem sinal, ela volta com a marca.
+ */
+export async function closePurchase(db: Db, purchaseId: string, me: string): Promise<boolean> {
   await db
     .update(purchases)
     .set({ closedAt: new Date(), closedBy: me })
     .where(and(eq(purchases.id, purchaseId), isNull(purchases.closedAt)));
+  return hasPicks(db, purchaseId);
 }
 
-export async function reopenPurchase(db: Db, purchaseId: string): Promise<void> {
+export async function reopenPurchase(db: Db, purchaseId: string, me: string): Promise<void> {
   await db.update(purchases).set({ closedAt: null, closedBy: null }).where(eq(purchases.id, purchaseId));
+  await join(db, purchaseId, me);
 }
 
 export type PurchaseSummary = {
@@ -216,15 +285,15 @@ export type PurchaseSummary = {
 export type PickedRow = { id: string; name: string; quantity: number | null; unit: string | null; who: string };
 
 /** As compras, da mais nova pra mais velha. Compra fechada sem nada pego não aparece. */
-export async function listPurchases(db: Db): Promise<PurchaseSummary[]> {
+export async function listPurchases(db: Db, me: string): Promise<PurchaseSummary[]> {
   const all = await db
-    .select({ id: purchases.id, day: purchases.day, owner: members.name, closedAt: purchases.closedAt })
+    .select({ id: purchases.id, day: purchases.day, owner: nameFor(me), closedAt: purchases.closedAt })
     .from(purchases)
     .innerJoin(members, eq(members.id, purchases.memberId))
     .orderBy(desc(purchases.day), desc(purchases.createdAt));
   if (all.length === 0) return [];
   const rows = await db
-    .select({ row: purchaseItems, who: members.name })
+    .select({ row: purchaseItems, who: nameFor(me) })
     .from(purchaseItems)
     .innerJoin(members, eq(members.id, purchaseItems.memberId))
     .where(inArray(purchaseItems.purchaseId, all.map((p) => p.id)))

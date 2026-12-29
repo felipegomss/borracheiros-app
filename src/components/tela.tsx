@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Perfil, VoltarPraCompra } from "./no-mercado";
 import { Pendentes } from "./pendentes";
 import { CalendarDaysIcon, CircleDollarSignIcon, ListChecksIcon, ShoppingBasketIcon, UtensilsIcon } from "lucide-react";
 
@@ -18,15 +19,21 @@ type Props = {
   /** O que fica na faixa pintada do pé da parede: ações e o que já foi resolvido. */
   band?: React.ReactNode;
   nav?: boolean;
+  /** Canto de cima, ao lado do perfil. */
+  top?: React.ReactNode;
 };
 
 /** Parede branca, faixa pintada na cor da seção e rodapé escuro com as cinco seções. */
-export function Tela({ section, children, band, nav = true }: Props) {
+export function Tela({ section, children, band, nav = true, top }: Props) {
   return (
     <div data-secao={section} className="flex min-h-dvh flex-col">
-      <div className="mx-auto w-full max-w-lg flex-1 pt-[max(1.25rem,env(safe-area-inset-top))] pb-6">{children}</div>
+      <div className="mx-auto w-full max-w-lg flex-1 pt-[env(safe-area-inset-top)] pb-6">
+        <div className="flex min-h-11 items-center px-5 pt-1">{top}<Perfil /></div>
+        {children}
+      </div>
       <footer className="na-tinta sticky bottom-0 z-10 text-white">
         {nav && <Pendentes />}
+        {section !== "lista" && <VoltarPraCompra />}
         <div className="h-1.5 bg-etiqueta" />
         {band && (
           <div className="bg-secao">

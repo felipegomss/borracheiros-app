@@ -5,8 +5,8 @@ import { Acoes, Tela } from "@/components/tela";
 import { continuePurchase, goShopping } from "@/app/lista/actions";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { shortDate } from "@/lib/dates";
-import { listPurchases, type PurchaseSummary } from "@/lib/shopping";
+import { shortDate, today } from "@/lib/dates";
+import { currentPurchase, listPurchases, type PurchaseSummary } from "@/lib/shopping";
 import { firstName, names } from "@/lib/nomes";
 import { quantityLabel } from "@/lib/units";
 
@@ -36,7 +36,7 @@ function Purchase({ purchase, first }: { purchase: PurchaseSummary; first: boole
         <summary className="block py-4">
           <span className="flex items-baseline justify-between gap-4">
             <span className="letreiro text-[2.125rem] text-secao">{shortDate(purchase.day)}</span>
-            <span className="min-w-0 truncate text-lg font-semibold">{names(purchase.people)}</span>
+            <span className="min-w-0 truncate text-lg font-semibold first-letter:uppercase">{names(purchase.people)}</span>
           </span>
           <span className="mt-1.5 block text-[0.9375rem] text-tinta-suave">{purchase.closed ? summary : `Comprando agora. ${summary}`}</span>
         </summary>
@@ -66,15 +66,16 @@ function Purchase({ purchase, first }: { purchase: PurchaseSummary; first: boole
 }
 
 export default async function PurchasesPage() {
-  await requireMember();
-  const purchases = await listPurchases(await getDb());
+  const me = await requireMember();
+  const db = await getDb();
+  const [purchases, open] = await Promise.all([listPurchases(db, me.id), currentPurchase(db, today(), me.id)]);
   return (
     <Tela
       section="lista"
       band={
         <Acoes>
           <Link href="/lista" className="botao botao-vazado">Lista</Link>
-          <form action={goShopping} className="flex flex-1"><button className="botao botao-cal flex-1">{purchases.some((p) => !p.closed) ? "Entrar na compra" : "Vou ao mercado"}</button></form>
+          <form action={goShopping} className="flex flex-1"><button className="botao botao-cal flex-1">{!open ? "Vou ao mercado" : open.mine ? "Voltar pra compra" : "Entrar na compra"}</button></form>
         </Acoes>
       }
     >
@@ -82,7 +83,7 @@ export default async function PurchasesPage() {
       <h1 className="letreiro px-5 pt-5 pb-1 text-[2.875rem] text-secao">COMPRAS</h1>
       {purchases.length === 0 && <p className="px-5 py-4 text-lg">Nenhuma compra ainda. Quando alguém for ao mercado, ela fica guardada aqui.</p>}
       <ul>{purchases.map((p, i) => <Purchase key={p.id} purchase={p} first={i === 0} />)}</ul>
-      {purchases.some((p) => !p.closed) && (
+      {open && (
         <form action={goShopping} className="px-5 pt-3">
           <button name="separada" value="1" className="min-h-12 font-semibold text-tinta-suave underline underline-offset-4">Abrir outra compra, separada</button>
         </form>

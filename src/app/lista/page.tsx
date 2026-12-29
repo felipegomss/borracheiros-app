@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRightIcon } from "lucide-react";
 import { Atualizar } from "@/components/atualizar";
+import { Parada, SairDaCompra } from "@/components/no-mercado";
 import { Acoes, Certo, Etiqueta, Tela } from "@/components/tela";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { currentPurchase, listItems, type ListItem } from "@/lib/shopping";
+import { currentPurchase, listItems, type ListItem, type Market } from "@/lib/shopping";
 import { pickedWhen } from "@/lib/shopping-ops";
 import { today, type Day } from "@/lib/dates";
 import { names } from "@/lib/nomes";
@@ -13,6 +14,10 @@ import { amountLabel, unitLabel } from "@/lib/units";
 import { goShopping } from "./actions";
 
 export const metadata: Metadata = { title: "Lista" };
+
+const inMarket = ({ mine, others }: Market) =>
+  mine ? (others.length ? `${names(["Você", ...others])} tão no mercado.` : "Você tá no mercado.")
+  : others.length ? `${names(others)} no mercado agora.` : "Tem uma compra aberta, sem ninguém no mercado.";
 
 function ItemRow({ item, numbers, now }: { item: ListItem; numbers: boolean; now: Day }) {
   const done = item.missing === 0;
@@ -39,10 +44,10 @@ function ItemRow({ item, numbers, now }: { item: ListItem; numbers: boolean; now
 }
 
 export default async function ListPage() {
-  await requireMember();
+  const me = await requireMember();
   const db = await getDb();
   const now = today();
-  const [items, open] = await Promise.all([listItems(db, now), currentPurchase(db, now)]);
+  const [items, open] = await Promise.all([listItems(db, now, me.id), currentPurchase(db, now, me.id)]);
   const missing = items.filter((item) => item.missing !== 0);
   const done = items.filter((item) => item.missing === 0);
 
@@ -52,14 +57,21 @@ export default async function ListPage() {
     <Tela
       section="lista"
       band={
-        <>
-        {open && <p className="px-5 pt-3.5 font-semibold">{names(open.people)} no mercado agora.</p>}
-        <Acoes>
-          <form action={goShopping} className="flex flex-1">
-            <button className="botao botao-cal flex-1">{open ? "Entrar na compra" : "Vou ao mercado"}</button>
-          </form>
-        </Acoes>
-        </>
+        open?.stale ? <Parada id={open.id} /> : (
+          <>
+            {open && (
+              <div className="flex min-h-11 items-center justify-between gap-4 px-5 pt-2 font-semibold">
+                <p>{inMarket(open)}</p>
+                {open.mine && <SairDaCompra id={open.id} />}
+              </div>
+            )}
+            <Acoes>
+              <form action={goShopping} className="flex flex-1">
+                <button className="botao botao-cal flex-1">{!open ? "Vou ao mercado" : open.mine ? "Voltar pra compra" : "Entrar na compra"}</button>
+              </form>
+            </Acoes>
+          </>
+        )
       }
     >
       <Atualizar />

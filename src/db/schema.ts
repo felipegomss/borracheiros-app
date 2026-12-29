@@ -73,6 +73,19 @@ export const purchases = pgTable(
   (t) => [index("purchases_day_idx").on(t.day)],
 );
 
+/** Quem está no mercado em cada compra. `left_at` preenchido = saiu sem fechar. */
+export const purchasePeople = pgTable(
+  "purchase_people",
+  {
+    purchaseId: uuid("purchase_id").notNull().references(() => purchases.id, { onDelete: "cascade" }),
+    memberId: member("member_id"),
+    /** A última vez que entrou, ou que disse que ainda estava lá. */
+    joinedAt: at("joined_at").notNull().defaultNow(),
+    leftAt: at("left_at"),
+  },
+  (t) => [primaryKey({ columns: [t.purchaseId, t.memberId] })],
+);
+
 /**
  * O que aconteceu com cada item numa compra. Sem linha = ainda não decidiu.
  * Nome e unidade são copiados, então mudar a lista base não reescreve o que já foi comprado.

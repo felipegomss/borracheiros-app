@@ -8,7 +8,7 @@ import { opSchema } from "@/lib/shopping-ops";
 type Context = { params: Promise<{ id: string }> };
 
 /** `me`: de quem é a fila. Se outra pessoa entrou neste aparelho, a marca não sobe no nome dela. */
-const body = z.object({ me: z.uuid().optional(), ops: z.array(opSchema).max(500) });
+const body = z.object({ me: z.uuid().optional(), ops: z.array(opSchema).max(500), presence: z.enum(["in", "out"]).optional() });
 const fail = (status: number) => Response.json({ error: status }, { status });
 
 async function snapshot(id: string, me: string) {
@@ -33,7 +33,7 @@ export async function POST(req: Request, { params }: Context) {
   if (!z.uuid().safeParse(id).success) return fail(404);
   if (!parsed.success) return fail(400);
   if (parsed.data.me && parsed.data.me !== me.id) return fail(403);
-  if (!(await saveOps(await getDb(), id, me.id, parsed.data.ops))) return fail(404);
+  if (!(await saveOps(await getDb(), id, me.id, parsed.data.ops, parsed.data.presence))) return fail(404);
   revalidatePath("/", "layout");
   return snapshot(id, me.id);
 }

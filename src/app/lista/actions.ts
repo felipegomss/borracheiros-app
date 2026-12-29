@@ -18,15 +18,15 @@ export async function goShopping(form: FormData): Promise<void> {
 
 export async function finishPurchase(id: string): Promise<void> {
   const me = await requireMember();
-  if (z.uuid().safeParse(id).success) await closePurchase(await getDb(), id, me.id);
+  const kept = z.uuid().safeParse(id).success && (await closePurchase(await getDb(), id, me.id));
   revalidatePath("/", "layout");
-  redirect("/compras");
+  redirect(kept ? "/compras" : "/lista");
 }
 
 export async function continuePurchase(form: FormData): Promise<void> {
-  await requireMember();
+  const me = await requireMember();
   const id = z.uuid().parse(form.get("id"));
-  await reopenPurchase(await getDb(), id);
+  await reopenPurchase(await getDb(), id, me.id);
   revalidatePath("/", "layout");
   redirect(`/compras/${id}`);
 }

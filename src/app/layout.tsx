@@ -2,9 +2,13 @@ import "@fontsource-variable/archivo";
 import "@fontsource/protest-strike/latin-400.css";
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
+import { AquiProvider } from "@/components/aqui";
 import { ServiceWorker } from "@/components/service-worker";
+import { getDb } from "@/db";
 import { currentMember } from "@/lib/auth";
+import { today } from "@/lib/dates";
 import { inviteCode } from "@/lib/invite";
+import { currentPurchase } from "@/lib/shopping";
 
 const metadata: Metadata = {
   title: { default: "Borracheiros App", template: "%s | Borracheiros" },
@@ -31,11 +35,13 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const me = await currentMember();
+  const market = me && (await currentPurchase(await getDb(), today(), me.id));
   return (
     <html lang="pt-BR">
       <body>
-        {children}
+        <AquiProvider me={me && { id: me.id, name: me.name }} market={market}>{children}</AquiProvider>
         <ServiceWorker />
       </body>
     </html>

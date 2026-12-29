@@ -5,7 +5,7 @@ import { syncGroup } from "@/db/grupo.mjs";
 import { createLocalDb } from "@/db/local";
 import { members, sessions } from "@/db/schema";
 import {
-  clearPassword, closeSession, createPassword, findMember, listMembers, memberByToken, signInWith, type Result,
+  changePassword, clearPassword, closeSession, createPassword, findMember, listMembers, memberByToken, signInWith, type Result,
 } from "@/lib/members";
 import { join } from "./helpers";
 
@@ -29,6 +29,26 @@ describe("senha", () => {
     const laptop = token(await signInWith(db, ana, "praia1"));
     expect((await memberByToken(db, laptop))?.id).toBe(ana);
     expect((await signInWith(db, beto, "praia1")).ok).toBe(false);
+  });
+
+  it("trocar a própria senha pede a atual, mantém este aparelho e tira os outros", async () => {
+    const phone = token(await createPassword(db, ana, "praia1"));
+    const laptop = token(await signInWith(db, ana, "praia1"));
+    const other = token(await createPassword(db, beto, "praia1"));
+    expect((await changePassword(db, ana, "errada", "serra22", phone)).ok).toBe(false);
+    expect((await changePassword(db, ana, "praia1", "abc", phone)).ok).toBe(false);
+    expect((await changePassword(db, ana, "praia1", "serra22", phone)).ok).toBe(true);
+    expect((await memberByToken(db, phone))?.id).toBe(ana);
+    expect(await memberByToken(db, laptop)).toBeNull();
+    expect((await memberByToken(db, other))?.id).toBe(beto);
+    expect((await signInWith(db, ana, "praia1")).ok).toBe(false);
+    expect((await signInWith(db, ana, "serra22")).ok).toBe(true);
+  });
+
+  it("chutar a senha atual na troca também trava", async () => {
+    const phone = token(await createPassword(db, ana, "praia1"));
+    for (let i = 0; i < 5; i++) await changePassword(db, ana, "chute", "serra22", phone);
+    expect(await changePassword(db, ana, "praia1", "serra22", phone)).toMatchObject({ ok: false, error: expect.stringContaining("Muitas tentativas") });
   });
 
   it("nome que já tem senha não é tomado pelo convite", async () => {

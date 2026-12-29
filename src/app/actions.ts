@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { getDb } from "@/db";
-import { currentMember, remember, signOut } from "@/lib/auth";
+import type { FormState } from "@/components/folha";
+import { currentMember, remember, requireMember, sessionToken, signOut } from "@/lib/auth";
 import { isValidInvite } from "@/lib/invite";
-import { clearPassword, createPassword, findMember, signInWith } from "@/lib/members";
+import { changePassword, clearPassword, createPassword, findMember, signInWith } from "@/lib/members";
 
 export type EnterState = { error: string } | null;
 
@@ -39,6 +40,12 @@ export async function login(_prev: EnterState, form: FormData): Promise<EnterSta
   redirect("/");
 }
 
+export async function changeMyPassword(_prev: FormState, form: FormData): Promise<FormState> {
+  const me = await requireMember();
+  const result = await changePassword(await getDb(), me.id, text(form, "atual"), text(form, "nova"), (await sessionToken())!);
+  return result.ok ? { ok: true } : result;
+}
+
 export async function resetPassword(memberId: string): Promise<void> {
   const me = await currentMember();
   if (!me?.isAdmin || memberId === me.id || !z.uuid().safeParse(memberId).success) return;
@@ -48,5 +55,4 @@ export async function resetPassword(memberId: string): Promise<void> {
 
 export async function leave(): Promise<void> {
   await signOut();
-  redirect("/");
 }
