@@ -2,10 +2,11 @@ import "server-only";
 import { drizzle, type PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema";
+import { databaseUrl } from "./url.mjs";
 
 export type Db = PostgresJsDatabase<typeof schema>;
 
-const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+const url = databaseUrl(process.env.DATABASE_URL || process.env.POSTGRES_URL);
 
 /** Em produção só há banco depois que o Neon for conectado ao projeto na Vercel. */
 export const hasDatabase = Boolean(url) || process.env.NODE_ENV !== "production";

@@ -15,6 +15,13 @@
       "when": 1798556955655,
       "tag": "0001_telas",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798557551792,
+      "tag": "0002_limpa_teste",
+      "breakpoints": true
     }
   ]
 }

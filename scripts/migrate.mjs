@@ -1,9 +1,9 @@
-// Aplica as migrations no build da Vercel. Cada preview tem a sua cópia do banco
-// (branch do Neon), então migra também. Um erro derruba o build e o deploy anterior
-// segue no ar.
+// Aplica as migrations no build da Vercel. A prévia tem o seu próprio banco, criado
+// aqui na primeira vez. Um erro derruba o build e o deploy anterior segue no ar.
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
+import { databaseUrl, PREVIEW_DATABASE } from "../src/db/url.mjs";
 
 if (!["production", "preview"].includes(process.env.VERCEL_ENV) && process.env.MIGRATE_ON_BUILD !== "1") {
   console.log(`[migrate] pulado (VERCEL_ENV=${process.env.VERCEL_ENV ?? "local"}).`);
@@ -35,7 +35,21 @@ async function seed({ items = [], events = [], meals = [] }) {
   });
 }
 
-const client = postgres(url, { max: 1, prepare: false, onnotice: () => {} });
+const options = { max: 1, prepare: false, onnotice: () => {} };
+
+async function createPreviewDatabase() {
+  const main = postgres(url, options);
+  try {
+    const found = await main`select 1 from pg_database where datname = ${PREVIEW_DATABASE}`;
+    if (found.length === 0) await main`create database ${main(PREVIEW_DATABASE)}`;
+  } finally {
+    await main.end();
+  }
+}
+
+if (process.env.VERCEL_ENV === "preview") await createPreviewDatabase();
+
+const client = postgres(databaseUrl(url), options);
 try {
   await migrate(drizzle(client), { migrationsFolder: "./drizzle" });
   console.log("[migrate] migrations em dia.");
