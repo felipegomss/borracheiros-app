@@ -7,9 +7,9 @@ import webpush from "web-push";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
 import { noticeDevices } from "@/db/schema";
-import { announceExpense, announcePayment, type Device, deviceSchema, type Notice, publicKey, type Send, turnOff, turnOn } from "@/lib/avisos";
+import { announceChange, announceExpense, announcePayment, type Device, deviceSchema, type Notice, publicKey, type Send, turnOff, turnOn } from "@/lib/avisos";
 import { changePassword, clearPassword, closeSession, createPassword, signInWith } from "@/lib/members";
-import { type ExpenseInput, getMoney, payTransfer, saveExpense } from "@/lib/money";
+import { type ExpenseInput, getMoney, payTransfer, removeExpense, saveExpense, undoPayment } from "@/lib/money";
 import { join } from "./helpers";
 
 type Person = { id: string; token: string; device: Device };
@@ -45,7 +45,7 @@ async function spend(by: Person, paidBy: Person, among: Person[], cents = 9000) 
   const input: ExpenseInput = { description: "Mercado", cents, paidBy: paidBy.id, day: "2026-12-30", turn: 0, split: "equal", memberIds: among.map((p) => p.id) };
   const saved = await saveExpense(db, by.id, input);
   if (!saved.ok) throw new Error(saved.error);
-  return saved.value;
+  return saved.value.id;
 }
 
 describe("quem recebe", () => {
@@ -83,6 +83,75 @@ describe("quem recebe", () => {
     await announcePayment(db, received.ok ? received.value : "", send);
     expect(received.ok).toBe(true);
     expect(sent).toEqual([]);
+  });
+});
+
+describe("gasto que muda", () => {
+  async function edit(by: Person, id: string, paidBy: Person, among: Person[], cents: number, description = "Mercado") {
+    const saved = await saveExpense(db, by.id, { description, cents, paidBy: paidBy.id, day: "2026-12-30", turn: 0, split: "equal", memberIds: among.map((p) => p.id) }, id);
+    if (!saved.ok) throw new Error(saved.error);
+    await announceChange(db, saved.value.change!, send);
+    return Object.fromEntries(sent.map((s) => [s.to, s.notice.body]));
+  }
+
+  it("diz quanto era e quanto ficou, menos pra quem mudou", async () => {
+    const id = await spend(ana, ana, [ana, beto, caio]);
+    expect(await edit(ana, id, ana, [ana, beto, caio], 12000)).toEqual({
+      beto: "Ana mudou. Sua parte era R$ 30,00 e agora é R$ 40,00.",
+      caio: "Ana mudou. Sua parte era R$ 30,00 e agora é R$ 40,00.",
+    });
+    expect(sent[0]!.notice.title).toBe("Gasto mudou: Mercado, R$ 120,00");
+  });
+
+  it("quem teve o valor igual não recebe", async () => {
+    const id = await spend(ana, ana, [ana, beto, caio]);
+    expect(await edit(ana, id, ana, [ana, beto, caio], 9000, "Padaria")).toEqual({});
+    // Beto sai, Caio segue com R$ 30,00.
+    expect(await edit(ana, id, ana, [ana, caio], 6000)).toEqual({ beto: "Ana mudou. Sua parte era R$ 30,00 e agora você não entra na divisão." });
+  });
+
+  it("trocar quem pagou avisa os dois", async () => {
+    const id = await spend(ana, beto, [ana, beto]);
+    expect(await edit(ana, id, caio, [ana, beto], 9000)).toEqual({
+      beto: "Ana mudou. Você não aparece mais como quem pagou.",
+      caio: "Ana mudou. Agora você aparece como quem pagou.",
+    });
+  });
+
+  it("duas mudanças seguidas contam cada uma a sua", async () => {
+    const id = await spend(ana, ana, [ana, beto]);
+    const input = (cents: number): ExpenseInput => ({ description: "Mercado", cents, paidBy: ana.id, day: "2026-12-30", turn: 0, split: "equal", memberIds: [ana.id, beto.id] });
+    const [one, two] = [await saveExpense(db, ana.id, input(10000), id), await saveExpense(db, ana.id, input(20000), id)];
+    for (const saved of [one, two]) await announceChange(db, saved.ok ? saved.value.change! : "", send);
+    expect(sent.map((s) => s.notice.body)).toEqual([
+      "Ana mudou. Sua parte era R$ 45,00 e agora é R$ 50,00.",
+      "Ana mudou. Sua parte era R$ 50,00 e agora é R$ 100,00.",
+    ]);
+  });
+
+  it("apagar avisa quem dividia e quem pagou, uma vez só", async () => {
+    const id = await spend(ana, caio, [ana, beto]);
+    const change = await removeExpense(db, ana.id, id);
+    await announceChange(db, change!, send);
+    expect(Object.fromEntries(sent.map((s) => [s.to, s.notice.body]))).toEqual({
+      beto: "Ana apagou. Sua parte era R$ 45,00.",
+      caio: "Ana apagou o que você tinha pago. Você não entrava na divisão.",
+    });
+    expect(sent[0]!.notice.title).toBe("Gasto apagado: Mercado, R$ 90,00");
+    expect(await removeExpense(db, ana.id, id)).toBeNull();
+  });
+
+  it("pagamento desfeito avisa o outro lado", async () => {
+    await spend(caio, caio, [beto], 5000);
+    const undo = async (by: Person) => {
+      sent = [];
+      const paid = await payTransfer(db, beto.id, { from: beto.id, to: caio.id, cents: 5000 });
+      const undone = await undoPayment(db, by.id, paid.ok ? paid.value : "");
+      await announceChange(db, undone.ok ? undone.value! : "", send);
+      return sent.map((s) => [s.to, s.notice.title, s.notice.body]);
+    };
+    expect(await undo(beto)).toEqual([["caio", "Pagamento de R$ 50,00 desfeito", "Beto desmarcou que te pagou."]]);
+    expect(await undo(caio)).toEqual([["beto", "Pagamento de R$ 50,00 desfeito", "Caio desmarcou o pagamento que você fez."]]);
   });
 });
 
@@ -218,7 +287,7 @@ describe("sw.js", () => {
     const { fire, shown } = worker();
     await fire("push", { data: { json: () => ({ title: "Mercado", body: "Ana pagou.", url: "/contas/gastos/1", tag: "1" }) } });
     await fire("push", { data: null });
-    expect(shown.map(([title, o]) => [title, o.body, o.tag])).toEqual([["Mercado", "Ana pagou.", "1"], ["Novidade nas contas", "Abre o app pra ver.", undefined]]);
+    expect(shown.map(([title, o]) => [title, o.body, o.tag, o.renotify])).toEqual([["Mercado", "Ana pagou.", "1", true], ["Novidade nas contas", "Abre o app pra ver.", undefined, false]]);
   });
 
   it("tocar abre o gasto, na janela aberta se tiver uma", async () => {

@@ -6,7 +6,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { requireMember } from "@/lib/auth";
-import { announceExpense, announcePayment } from "@/lib/avisos";
+import { announceChange, announceExpense, announcePayment } from "@/lib/avisos";
 import * as f from "@/lib/forms";
 import { payTransfer, removeExpense, saveExpense, undoPayment } from "@/lib/money";
 
@@ -35,14 +35,17 @@ export async function submitExpense(input: z.input<typeof expense>): Promise<Mon
   const saved = await saveExpense(db, me.id, fields, id);
   if (!saved.ok) return { error: saved.error };
   // Só depois de gravado e respondido: aviso que falha não segura nem repete o gasto.
-  if (!id) after(() => announceExpense(db, saved.value));
+  const { id: expenseId, change } = saved.value;
+  after(() => (change ? announceChange(db, change) : announceExpense(db, expenseId)));
   revalidatePath("/", "layout");
   redirect(id ? `/contas/gastos/${id}` : "/contas");
 }
 
 export async function deleteExpense(id: string): Promise<void> {
   const me = await requireMember();
-  await removeExpense(await getDb(), me.id, z.uuid().parse(id));
+  const db = await getDb();
+  const change = await removeExpense(db, me.id, z.uuid().parse(id));
+  if (change) after(() => announceChange(db, change));
   revalidatePath("/", "layout");
   redirect("/contas/gastos");
 }
@@ -62,7 +65,12 @@ export async function markPaid(_prev: MoneyState, form: FormData): Promise<Money
 
 export async function undoPaid(_prev: MoneyState, form: FormData): Promise<MoneyState> {
   const me = await requireMember();
-  const undone = await undoPayment(await getDb(), me.id, z.uuid().parse(form.get("id")));
+  const db = await getDb();
+  const undone = await undoPayment(db, me.id, z.uuid().parse(form.get("id")));
+  if (undone.ok) {
+    const change = undone.value;
+    if (change) after(() => announceChange(db, change));
+  }
   revalidatePath("/", "layout");
   return undone.ok ? null : { error: undone.error };
 }

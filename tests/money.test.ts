@@ -21,7 +21,7 @@ const equal = (cents: number, paidBy: string, memberIds: string[], turn = 0): Ex
 async function spend(input: ExpenseInput) {
   const saved = await saveExpense(db, input.paidBy, input);
   if (!saved.ok) throw new Error(saved.error);
-  return saved.value;
+  return saved.value.id;
 }
 const total = async () => [...(await getMoney(db)).saldo.values()].reduce((a, b) => a + b, 0);
 

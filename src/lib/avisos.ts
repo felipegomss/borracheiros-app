@@ -3,6 +3,7 @@ import webpush, { WebPushError } from "web-push";
 import { z } from "zod";
 import type { Db } from "@/db";
 import { expenses, expenseShares, noticeDevices, noticeKeys, payments, sessions } from "@/db/schema";
+import { getAudit, type Line, linesOf } from "./audit";
 import { listMembers, sessionHash } from "./members";
 import { formatReais } from "./split";
 
@@ -154,4 +155,58 @@ export const announcePayment = (db: Db, id: string, send: Send = push) =>
       url: "/contas",
       tag: tagOf(id),
     }]]), send);
+  });
+
+/** O que mudou pra uma pessoa: primeiro o que ela pagou, depois a parte dela. */
+function difference(old: Line, now: Line): string {
+  const said: string[] = [];
+  if (old.paid && !now.paid) said.push("Você não aparece mais como quem pagou.");
+  else if (!old.paid && now.paid) said.push("Agora você aparece como quem pagou.");
+  else if (old.paid !== now.paid) said.push(`O total que você pagou era ${formatReais(old.paid)}.`);
+  if (old.owes && !now.owes) said.push(`Sua parte era ${formatReais(old.owes)} e agora você não entra na divisão.`);
+  else if (!old.owes && now.owes) said.push(`Agora você entra na divisão, com ${formatReais(now.owes)}.`);
+  else if (old.owes !== now.owes) said.push(`Sua parte era ${formatReais(old.owes)} e agora é ${formatReais(now.owes)}.`);
+  return said.join(" ");
+}
+
+/** Gasto mudado ou apagado, ou pagamento desfeito: avisa só quem teve o próprio saldo mexido, menos quem mexeu. */
+export const announceChange = (db: Db, id: string, send: Send = push) =>
+  safely(async () => {
+    const [entries, people] = await Promise.all([getAudit(db), listMembers(db)]);
+    const change = entries.flatMap((e) => e.events).find((e) => e.key === id);
+    if (!change?.before) return;
+    const { before, after, entity } = change;
+    const by = people.find((p) => p.id === change.by)?.name ?? "Alguém";
+    const [was, is] = [linesOf(before), after ? linesOf(after) : []];
+    const line = (lines: Line[], who: string) => lines.find((l) => l.memberId === who) ?? { memberId: who, paid: 0, owes: 0 };
+
+    const notices = new Map<string, Notice>();
+    for (const who of new Set([...was, ...is].map((l) => l.memberId))) {
+      const [old, now] = [line(was, who), line(is, who)];
+      if (who === change.by || old.paid - old.owes === now.paid - now.owes) continue;
+      const tag = tagOf(entity);
+      if (before.kind === "transferencia") {
+        notices.set(who, {
+          title: `Pagamento de ${formatReais(before.cents)} desfeito`,
+          body: who === before.to ? `${by} desmarcou que te pagou.` : `${by} desmarcou o pagamento que você fez.`,
+          url: "/contas/historico",
+          tag,
+        });
+      } else if (after?.kind === "gasto") {
+        notices.set(who, {
+          title: `Gasto mudou: ${after.description}, ${formatReais(after.cents)}`,
+          body: `${by} mudou. ${difference(old, now)}`,
+          url: `/contas/gastos/${entity}`,
+          tag,
+        });
+      } else {
+        notices.set(who, {
+          title: `Gasto apagado: ${before.description}, ${formatReais(before.cents)}`,
+          body: `${by} apagou${old.paid ? " o que você tinha pago" : ""}. ${old.owes ? `Sua parte era ${formatReais(old.owes)}.` : "Você não entrava na divisão."}`,
+          url: `/contas/gastos/${entity}`,
+          tag,
+        });
+      }
+    }
+    await notify(db, notices, send);
   });

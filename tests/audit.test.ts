@@ -50,7 +50,7 @@ const appBalances = async () => {
 const spend = async (input: Partial<ExpenseInput> & { cents: number; paidBy: string }, by = input.paidBy, id?: string) => {
   const saved = await saveExpense(db, by, { description: "Mercado", day: "2026-12-30", turn: 0, split: "equal", memberIds: ids, ...input } as ExpenseInput, id);
   if (!saved.ok) throw new Error(saved.error);
-  return saved.value;
+  return saved.value.id;
 };
 
 describe("registro das contas", () => {

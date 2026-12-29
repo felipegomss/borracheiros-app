@@ -25,8 +25,8 @@ const PASSOS = [
 ];
 
 const AJUDA: Partial<Record<Estado, string>> = {
-  ligado: "Este aparelho avisa quando alguém lança um gasto com você ou marca que te pagou.",
-  desligado: "Avisa quando alguém lança um gasto com você ou marca que te pagou. Vale só pra este aparelho.",
+  ligado: "Este aparelho avisa quando alguém lança, muda ou apaga um gasto com você, e quando marcam que te pagaram.",
+  desligado: "Avisa quando alguém lança, muda ou apaga um gasto com você, e quando marcam que te pagaram. Vale só pra este aparelho.",
   bloqueado: "Os avisos do Borracheiros estão bloqueados neste aparelho. Libera nos ajustes de notificação do celular e volta aqui.",
   atualizar: "Este iPhone precisa de uma atualização pra receber avisos: o mínimo é o iOS 16.4.",
   "sem-suporte": "Este navegador não recebe avisos. No Android, abre o app no Chrome.",

@@ -32,6 +32,11 @@ const now = sql`clock_timestamp()`;
 // Uma mudança de dinheiro por vez no grupo: o acerto é sempre conferido contra o que está valendo.
 const lock = (tx: Tx) => tx.execute(sql`select pg_advisory_xact_lock(7003)`);
 
+async function record(tx: Tx, change: Omit<typeof moneyChanges.$inferInsert, "createdAt">): Promise<string> {
+  const [row] = await tx.insert(moneyChanges).values({ ...change, createdAt: now }).returning({ id: moneyChanges.id });
+  return row!.id;
+}
+
 async function activeExpenses(db: Db | Tx): Promise<ExpenseRecord[]> {
   const rows = await db.select().from(expenses).where(isNull(expenses.deletedAt)).orderBy(desc(expenses.day), desc(expenses.createdAt));
   if (rows.length === 0) return [];
@@ -76,8 +81,10 @@ function sharesOf(input: ExpenseInput): Share[] {
   return input.shares.filter((share) => share.cents !== 0);
 }
 
-/** Cria ou edita. A versão anterior de um gasto editado fica guardada. */
-export async function saveExpense(db: Db, memberId: string, input: ExpenseInput, id?: string): Promise<Result<string>> {
+/** Cria ou edita. A versão anterior de um gasto editado fica guardada em `change`. */
+export async function saveExpense(
+  db: Db, memberId: string, input: ExpenseInput, id?: string,
+): Promise<Result<{ id: string; change: string | null }>> {
   let shares: Share[];
   try {
     shares = sharesOf(input);
@@ -96,10 +103,11 @@ export async function saveExpense(db: Db, memberId: string, input: ExpenseInput,
     if (known.length !== people.length) return { ok: false as const, error: "Não achei uma das pessoas. Atualiza a página." };
 
     let expenseId = id;
+    let change: string | null = null;
     if (expenseId) {
       const before = (await activeExpenses(tx)).find((e) => e.id === expenseId);
       if (!before) return { ok: false as const, error: "Esse gasto já foi apagado." };
-      await tx.insert(moneyChanges).values({ entityId: expenseId, action: "edit", before, memberId, createdAt: now });
+      change = await record(tx, { entityId: expenseId, action: "edit", before, memberId });
       await tx.update(expenses).set(fields).where(eq(expenses.id, expenseId));
       await tx.delete(expenseShares).where(eq(expenseShares.expenseId, expenseId));
     } else {
@@ -107,17 +115,18 @@ export async function saveExpense(db: Db, memberId: string, input: ExpenseInput,
       expenseId = row!.id;
     }
     await tx.insert(expenseShares).values(shares.map((share) => ({ expenseId: expenseId!, ...share })));
-    return { ok: true as const, value: expenseId };
+    return { ok: true as const, value: { id: expenseId, change } };
   });
 }
 
-export async function removeExpense(db: Db, memberId: string, id: string): Promise<void> {
-  await db.transaction(async (tx) => {
+/** Devolve a mudança que ficou guardada. Vazio = já estava apagado. */
+export async function removeExpense(db: Db, memberId: string, id: string): Promise<string | null> {
+  return db.transaction(async (tx) => {
     await lock(tx);
     const before = (await activeExpenses(tx)).find((e) => e.id === id);
-    if (!before) return;
-    await tx.insert(moneyChanges).values({ entityId: id, action: "delete", before, memberId, createdAt: now });
+    if (!before) return null;
     await tx.update(expenses).set({ deletedAt: now }).where(eq(expenses.id, id));
+    return record(tx, { entityId: id, action: "delete", before, memberId });
   });
 }
 
@@ -142,7 +151,8 @@ export async function payTransfer(db: Db, memberId: string, transfer: Transfer):
   });
 }
 
-export async function undoPayment(db: Db, memberId: string, id: string): Promise<Result<null>> {
+/** Devolve a mudança que ficou guardada. Vazio = já estava desfeito. */
+export async function undoPayment(db: Db, memberId: string, id: string): Promise<Result<string | null>> {
   return db.transaction(async (tx) => {
     await lock(tx);
     const [before] = await tx.select().from(payments).where(and(eq(payments.id, id), isNull(payments.deletedAt))).limit(1);
@@ -150,8 +160,7 @@ export async function undoPayment(db: Db, memberId: string, id: string): Promise
     if (memberId !== before.fromId && memberId !== before.toId) {
       return { ok: false as const, error: "Só quem pagou ou quem recebeu pode desfazer." };
     }
-    await tx.insert(moneyChanges).values({ entityId: id, action: "delete", before, memberId, createdAt: now });
     await tx.update(payments).set({ deletedAt: now }).where(eq(payments.id, id));
-    return { ok: true as const, value: null };
+    return { ok: true as const, value: await record(tx, { entityId: id, action: "delete", before, memberId }) };
   });
 }

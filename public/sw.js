@@ -60,6 +60,8 @@ self.addEventListener("push", (event) => {
     icon: "/icones/b1-192.png",
     badge: "/icones/b1-aviso-96.png",
     tag: notice.tag,
+    // Mudança num gasto troca o aviso antigo dele, mas toca de novo.
+    renotify: Boolean(notice.tag),
     data: { url: notice.url ?? "/contas" },
   }));
 });
