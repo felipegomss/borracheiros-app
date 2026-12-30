@@ -239,4 +239,27 @@ export const moneyChanges = pgTable(
   (t) => [index("money_changes_entity_idx").on(t.entityId)],
 );
 
+/**
+ * Chave Pix de cada um. Cada mudança é uma linha nova, com quem fez e quando; vale a mais nova.
+ * `key` só fica na que vale: ao trocar ou tirar, a antiga é apagada e sobra o `label`, que não dá pra usar.
+ */
+export const pixKeys = pgTable(
+  "pix_keys",
+  {
+    seq: bigserial("seq", { mode: "number" }).primaryKey(),
+    memberId: member("member_id"),
+    kind: text("kind", { enum: ["celular", "email", "cpf", "aleatoria"] }),
+    key: text("key"),
+    /** Vazio = a pessoa ficou sem chave. */
+    label: text("label"),
+    setBy: member("set_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("pix_keys_member_idx").on(t.memberId, t.seq),
+    /** Nunca duas valendo pra mesma pessoa. */
+    uniqueIndex("pix_keys_one_each").on(t.memberId).where(sql`${t.key} is not null`),
+  ],
+);
+
 export type Member = typeof members.$inferSelect;

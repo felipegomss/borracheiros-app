@@ -85,6 +85,13 @@
       "when": 1798582372056,
       "tag": "0011_setores",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798589482848,
+      "tag": "0012_chave_pix",
+      "breakpoints": true
     }
   ]
 }

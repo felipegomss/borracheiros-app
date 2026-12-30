@@ -11,17 +11,21 @@ import { Valor } from "@/components/valor";
 import { getDb } from "@/db";
 import { getAudit, latestFirst, type Entry } from "@/lib/audit";
 import { requireMember } from "@/lib/auth";
+import { currentPix } from "@/lib/chaves";
 import { shortDate } from "@/lib/dates";
 import { listMembers } from "@/lib/members";
 import { getMoney } from "@/lib/money";
+import type { Pix } from "@/lib/pix";
 import { formatReais, type Transfer } from "@/lib/split";
 
 export const metadata: Metadata = { title: "Contas" };
 
 type Who = (id: string) => string;
 
-/** O número que importa, com o sinal. Tocando, abre quem paga quem, e ali se marca o que já foi acertado. */
-function Saldo({ me, balance, transfers, who }: { me: string; balance: number; transfers: Transfer[]; who: Who }) {
+type SaldoProps = { me: string; balance: number; transfers: Transfer[]; who: Who; /** Só as chaves que esta pessoa precisa. */ pix: Map<string, Pix> };
+
+/** O número que importa, com o sinal. Tocando, abre quem paga quem: quem deve vê os Pix que tem que fazer, e todos marcam o que já foi acertado. */
+function Saldo({ me, balance, transfers, who, pix }: SaldoProps) {
   const paying = balance < 0;
   const others = transfers.map((t) => (paying ? t.to : t.from));
   const people = others.length > 2 ? `${others.length} pessoas` : list(others.map(who));
@@ -32,12 +36,16 @@ function Saldo({ me, balance, transfers, who }: { me: string; balance: number; t
         <Valor cents={balance} fit={5.5} signed className={`mt-3 ${paying ? "text-alerta" : "text-secao"}`} />
         <span className="mt-2 flex min-h-11 items-center justify-between gap-3 text-lg font-semibold">
           <span className="min-w-0 break-words">{paying ? "Pra" : "De"} {people}</span>
-          <Seta />
+          <span className={paying ? "hidden group-open:block" : ""}><Seta /></span>
         </span>
+        {paying && <span className="botao botao-secao mt-1 group-open:hidden">Pagar</span>}
       </summary>
       <ul className="divide-y divide-linha border-y border-linha">
-        {transfers.map((t) => <li key={`${t.from}${t.to}${t.cents}`}><Acertar transfer={t} name={who(paying ? t.to : t.from)} paying={paying} alone={transfers.length === 1} /></li>)}
+        {transfers.map((t) => <li key={`${t.from}${t.to}${t.cents}`}><Acertar transfer={t} name={who(paying ? t.to : t.from)} paying={paying} alone={transfers.length === 1} pix={paying ? pix.get(t.to) : undefined} /></li>)}
       </ul>
+      {!paying && !pix.has(me) && (
+        <p className="pt-3">Quem te paga ainda não vê sua chave Pix. <Link href="/perfil#pix" className="font-bold text-secao underline underline-offset-4">Colocar no Perfil</Link></p>
+      )}
       <Link href={`/contas/extrato?de=${me}`} className="flex min-h-13 items-center justify-between font-semibold">
         De onde vem esse saldo <ChevronRightIcon aria-hidden="true" className="size-5 text-secao" />
       </Link>
@@ -81,7 +89,7 @@ function Registro({ entry: { id, current: v }, me, who }: { entry: Entry; me: st
 export default async function MoneyPage() {
   const me = await requireMember();
   const db = await getDb();
-  const [{ expenses, saldo, transfers }, entries, people] = await Promise.all([getMoney(db), getAudit(db), listMembers(db)]);
+  const [{ expenses, saldo, transfers }, entries, people, pix] = await Promise.all([getMoney(db), getAudit(db), listMembers(db), currentPix(db)]);
   const who = names(people, me.id);
   const balance = saldo.get(me.id) ?? 0;
   const total = expenses.reduce((sum, e) => sum + e.cents, 0);
@@ -100,7 +108,7 @@ export default async function MoneyPage() {
       <Atualizar />
       <ConviteAvisos me={me.id} />
       {balance !== 0 ? (
-        <Saldo me={me.id} balance={balance} transfers={transfers.filter((t) => t.from === me.id || t.to === me.id)} who={who} />
+        <Saldo me={me.id} balance={balance} transfers={transfers.filter((t) => t.from === me.id || t.to === me.id)} who={who} pix={pix} />
       ) : (
         <header className="px-5 pt-5">
           <h1 className="letreiro text-[2.875rem] text-secao">{expenses.length ? "VOCÊ TÁ QUITE" : "CONTAS"}</h1>

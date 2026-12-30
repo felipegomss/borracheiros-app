@@ -7,6 +7,7 @@ import { getDb } from "@/db";
 import type { FormState } from "@/components/folha";
 import { currentMember, remember, requireMember, sessionToken, signOut } from "@/lib/auth";
 import { isValidInvite } from "@/lib/invite";
+import { savePix } from "@/lib/chaves";
 import { changePassword, clearPassword, createPassword, findMember, signInWith } from "@/lib/members";
 
 export type EnterState = { error: string } | null;
@@ -44,6 +45,17 @@ export async function changeMyPassword(_prev: FormState, form: FormData): Promis
   const me = await requireMember();
   const result = await changePassword(await getDb(), me.id, text(form, "atual"), text(form, "nova"), (await sessionToken())!);
   return result.ok ? { ok: true } : result;
+}
+
+/** A própria pessoa ou quem cuida do grupo. Quem não pode é barrado em savePix. */
+export async function changePix(memberId: string, form: FormData): Promise<FormState> {
+  const me = await requireMember();
+  // Em branco tira a chave; campo que nem veio é tela com defeito, e não pode apagar nada.
+  if (!z.uuid().safeParse(memberId).success || form.get("chave") === null) return { ok: false, error: "Atualiza a página e tenta de novo." };
+  const saved = await savePix(await getDb(), me, memberId, text(form, "tipo"), text(form, "chave").slice(0, 200));
+  if (!saved.ok) return saved;
+  revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 export async function resetPassword(memberId: string): Promise<void> {
