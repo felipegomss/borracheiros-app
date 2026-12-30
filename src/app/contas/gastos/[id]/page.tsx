@@ -19,7 +19,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
   const db = await getDb();
   const [entries, people] = await Promise.all([getAudit(db), listMembers(db)]);
   const entry = entries.find((e) => e.id === id);
-  if (entry?.current.kind !== "gasto") redirect("/contas/gastos");
+  if (entry?.current.kind !== "gasto") redirect("/contas");
   const who = names(people, me.id);
   const { current: version, events, status, number } = entry;
   const gone = status === "apagado";
@@ -29,7 +29,7 @@ export default async function ExpensePage({ params }: { params: Promise<{ id: st
       section="contas"
       band={
         <Acoes>
-          <Link href="/contas/gastos" className="botao botao-vazado">Gastos</Link>
+          <Link href="/contas" className="botao botao-vazado">Contas</Link>
           {!gone && <Link href={`/contas/gastos/${id}/mudar`} className="botao botao-cal flex-1">Mudar gasto</Link>}
         </Acoes>
       }

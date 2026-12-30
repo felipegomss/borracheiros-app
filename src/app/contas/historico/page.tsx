@@ -23,7 +23,7 @@ export default async function HistoryPage() {
       section="contas"
       band={
         <Acoes>
-          <Link href="/contas" className="botao botao-vazado">Acerto</Link>
+          <Link href="/contas" className="botao botao-vazado">Contas</Link>
           {/* Link comum, não o do Next: é um arquivo. */}
           <a href="/contas/planilha" download className="botao botao-cal flex-1"><DownloadIcon aria-hidden="true" className="size-5" />Baixar planilha</a>
         </Acoes>

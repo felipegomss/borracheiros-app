@@ -2,10 +2,10 @@ import { sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
-import { getAudit, leftover, statement } from "@/lib/audit";
+import { getAudit, latestFirst, leftover, statement } from "@/lib/audit";
 import { type ExpenseInput, getMoney, payTransfer, removeExpense, saveExpense, undoPayment } from "@/lib/money";
 import { toCsv } from "@/lib/planilha";
-import type { Share } from "@/lib/split";
+import { type Share, signedReais } from "@/lib/split";
 import { join } from "./helpers";
 
 const NAMES = ["Ana Lima", "Beto Souza", "Caio Reis", "Duda Alves", "Lia Prado", "Nina Melo", "Rafa Dias"];
@@ -97,6 +97,27 @@ describe("registro das contas", () => {
     const rest = leftover(entry!.current)!;
     expect(rest).toMatchObject({ base: 3333, extra: 1 });
     expect(rest.who).toHaveLength(1);
+  });
+});
+
+describe("tela de contas", () => {
+  it("lista só o que vale, do dia mais novo pro mais antigo, com os pagamentos no meio", async () => {
+    const [ana, beto] = ids as [string, string];
+    const spend = async (description: string, day: string) => {
+      const saved = await saveExpense(db, ana, { description, cents: 1000, paidBy: ana, day, turn: 0, split: "equal", memberIds: [ana, beto] });
+      return saved.ok ? saved.value.id : "";
+    };
+    await spend("Futuro", "2099-01-02");
+    await spend("Velho", "2020-01-01");
+    await removeExpense(db, ana, await spend("Apagado", "2099-01-03"));
+    await spend("Futuro, depois", "2099-01-02");
+    await payTransfer(db, beto, { from: beto, to: ana, cents: 1500 });
+    expect(latestFirst(await getAudit(db)).map(({ current: v }) => (v.kind === "gasto" ? v.description : "pagamento")))
+      .toEqual(["Futuro, depois", "Futuro", "pagamento", "Velho"]);
+  });
+
+  it("escreve o sinal do saldo", () => {
+    expect([83038, -6769, 0].map(signedReais)).toEqual(["+ R$ 830,38", "- R$ 67,69", "R$ 0,00"]);
   });
 });
 

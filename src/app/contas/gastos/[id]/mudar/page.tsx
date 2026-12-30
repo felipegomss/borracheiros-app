@@ -14,7 +14,7 @@ export default async function EditExpensePage({ params }: { params: Promise<{ id
   const { id } = await params;
   const db = await getDb();
   const [expense, people] = await Promise.all([z.uuid().safeParse(id).success ? getExpense(db, id) : null, listMembers(db)]);
-  if (!expense) redirect("/contas/gastos");
+  if (!expense) redirect("/contas");
   const { description, cents, paidBy, day, split, turn, shares } = expense;
 
   return (

@@ -47,7 +47,7 @@ export async function deleteExpense(id: string): Promise<void> {
   const change = await removeExpense(db, me.id, z.uuid().parse(id));
   if (change) after(() => announceChange(db, change));
   revalidatePath("/", "layout");
-  redirect("/contas/gastos");
+  redirect("/contas");
 }
 
 const transfer = z.object({ from: z.uuid(), to: z.uuid(), cents: z.coerce.number().int().positive() });

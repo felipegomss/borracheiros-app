@@ -169,7 +169,7 @@ export const announcePayment = (db: Db, id: string, send: Send = push) =>
     const from = people.find((p) => p.id === paid.fromId)?.name ?? "Alguém";
     await notify(db, new Map([[paid.toId, {
       title: `${from} marcou que te pagou ${formatReais(paid.cents)}`,
-      body: "Se não chegou, dá pra desfazer em Contas.",
+      body: "Se não chegou, toca no pagamento em Contas pra desfazer.",
       url: "/contas",
       tag: tagOf(id),
     }]]), send);

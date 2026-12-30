@@ -58,6 +58,9 @@ export function formatReais(cents: Cents): string {
   return `${cents < 0 ? "-" : ""}R$ ${reais},${String(abs % 100).padStart(2, "0")}`;
 }
 
+/** Saldo com o sinal na frente, que é o que diz se a pessoa recebe ou paga. */
+export const signedReais = (cents: Cents): string => `${cents > 0 ? "+ " : cents < 0 ? "- " : ""}${formatReais(Math.abs(cents))}`;
+
 /**
  * Divide em partes iguais. Centavo que sobra vai um pra cada pessoa, em ordem
  * fixa de id a partir de `turn`. Passar o número do gasto em `turn` faz a sobra

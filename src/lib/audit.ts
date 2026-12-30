@@ -68,6 +68,10 @@ export async function getAudit(db: Db): Promise<Entry[]> {
     .map(({ id, status, current, events }, i) => ({ id, number: i + 1, status, current, events }));
 }
 
+/** O que está valendo, do dia mais novo pro mais antigo. No mesmo dia, o último lançado vem primeiro. */
+export const latestFirst = (entries: Entry[]): Entry[] =>
+  entries.filter((e) => e.status === "vale").sort((a, b) => (a.current.day < b.current.day ? 1 : a.current.day > b.current.day ? -1 : b.number - a.number));
+
 export type Line = { memberId: string; paid: Cents; owes: Cents };
 
 /** O que um registro faz com cada pessoa: quanto pagou e quanto deve. O efeito no saldo é um menos o outro. */

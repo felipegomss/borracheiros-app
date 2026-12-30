@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ChevronRightIcon } from "lucide-react";
 import { Atualizar } from "@/components/atualizar";
 import { names } from "@/components/mudanca";
+import { list } from "@/components/conta-aberta";
 import { Acoes, Tela } from "@/components/tela";
 import { Valor } from "@/components/valor";
 import { getDb } from "@/db";
@@ -9,12 +11,10 @@ import { getAudit, statement, type StatementLine } from "@/lib/audit";
 import { requireMember } from "@/lib/auth";
 import { shortDate } from "@/lib/dates";
 import { listMembers } from "@/lib/members";
-import { shortName } from "@/lib/nomes";
-import { formatReais } from "@/lib/split";
+import { getMoney } from "@/lib/money";
+import { formatReais, signedReais, type Transfer } from "@/lib/split";
 
-export const metadata: Metadata = { title: "Extrato" };
-
-const signed = (cents: number) => (cents > 0 ? `+ ${formatReais(cents)}` : cents < 0 ? `- ${formatReais(-cents)}` : formatReais(0));
+export const metadata: Metadata = { title: "Saldos" };
 
 function Linha({ line: { entry, paid, owes, balance }, who }: { line: StatementLine; who: (id: string) => string }) {
   const v = entry.current;
@@ -23,24 +23,53 @@ function Linha({ line: { entry, paid, owes, balance }, who }: { line: StatementL
     <>
       <span className="flex items-baseline justify-between gap-4">
         <span className="min-w-0 text-lg leading-tight font-semibold break-words first-letter:uppercase">{v.kind === "gasto" ? v.description : `${who(v.from)} pagou ${who(v.to)}`}</span>
-        <span className="shrink-0 text-lg font-bold tabular-nums">{signed(paid - owes)}</span>
+        <span className="shrink-0 text-lg font-bold tabular-nums">{signedReais(paid - owes)}</span>
       </span>
       <span className="mt-0.5 flex items-baseline justify-between gap-4 text-[0.9375rem] text-tinta-suave">
         <span className="min-w-0">{shortDate(v.day)}{how && `, ${how}`}</span>
-        <span className="shrink-0 tabular-nums">saldo {signed(balance)}</span>
+        <span className="shrink-0 tabular-nums">saldo {signedReais(balance)}</span>
       </span>
     </>
   );
   return <li>{v.kind === "gasto" ? <Link href={`/contas/gastos/${entry.id}`} className="block py-3">{body}</Link> : <div className="py-3">{body}</div>}</li>;
 }
 
-export default async function StatementPage({ searchParams }: { searchParams: Promise<{ de?: string | string[] }> }) {
+/** Todo mundo de uma vez: o saldo de cada um e quem paga quem. Cada transferência aparece uma vez só, em quem paga. */
+function Todos({ people, saldo, transfers, who }: { people: { id: string }[]; saldo: Map<string, number>; transfers: Transfer[]; who: (id: string) => string }) {
+  const rows = people.map((p) => ({ id: p.id, balance: saldo.get(p.id) ?? 0, pays: transfers.filter((t) => t.from === p.id) })).sort((a, b) => b.balance - a.balance);
+  return (
+    <>
+      <header className="px-5 pt-5 pb-3">
+        <h1 className="letreiro text-[2.875rem] text-secao">SALDOS</h1>
+        <p className="mt-1.5">Toca num nome pra ver a conta de cada um.</p>
+      </header>
+      <ul className="mx-5 divide-y divide-linha border-y border-linha">
+        {rows.map(({ id, balance, pays }) => (
+          <li key={id}>
+            <Link href={`/contas/extrato?de=${id}`} className="flex min-h-17 items-center gap-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="block text-lg leading-tight font-semibold break-words first-letter:uppercase">{who(id)}</span>
+                <span className="block text-[0.9375rem] text-tinta-suave">
+                  {pays.length ? `paga ${list(pays.map((t) => (pays.length > 1 ? `${formatReais(t.cents)} pra ${who(t.to)}` : `pra ${who(t.to)}`)))}` : balance > 0 ? "tem a receber" : "tá quite"}
+                </span>
+              </span>
+              <span className={`shrink-0 text-lg font-bold tabular-nums ${balance < 0 ? "text-alerta" : balance > 0 ? "text-secao" : ""}`}>{signedReais(balance)}</span>
+              <ChevronRightIcon aria-hidden="true" className="size-5 shrink-0 text-secao" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export default async function BalancesPage({ searchParams }: { searchParams: Promise<{ de?: string | string[] }> }) {
   const me = await requireMember();
   const db = await getDb();
-  const [entries, people, { de }] = await Promise.all([getAudit(db), listMembers(db), searchParams]);
-  const person = people.find((p) => p.id === de) ?? me;
-  const mine = person.id === me.id;
-  const lines = statement(entries, person.id);
+  const [{ saldo, transfers }, entries, people, { de }] = await Promise.all([getMoney(db), getAudit(db), listMembers(db), searchParams]);
+  const who = names(people, me.id);
+  const person = people.find((p) => p.id === de);
+  const lines = person ? statement(entries, person.id) : [];
   const balance = lines.at(-1)?.balance ?? 0;
 
   return (
@@ -48,33 +77,26 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
       section="contas"
       band={
         <Acoes>
-          <Link href="/contas" className="botao botao-vazado">Acerto</Link>
+          <Link href={person && person.id !== me.id ? "/contas/extrato" : "/contas"} className="botao botao-vazado">{person && person.id !== me.id ? "Saldos" : "Contas"}</Link>
           <Link href="/contas/historico" className="botao botao-cal flex-1">Histórico</Link>
         </Acoes>
       }
     >
       <Atualizar />
-      <nav aria-label="Pessoas" className="overflow-x-auto pt-2 [scrollbar-width:none]">
-        <ul className="flex gap-1 px-4">
-          {[me, ...people.filter((p) => p.id !== me.id)].map((p) => (
-            <li key={p.id} className="shrink-0">
-              <Link href={`/contas/extrato?de=${p.id}`} replace scroll={false} aria-current={p.id === person.id ? "page" : undefined} className={`flex min-h-12 items-center rounded-xs px-3.5 font-bold ${p.id === person.id ? "bg-etiqueta" : ""}`}>
-                {p.id === me.id ? "Você" : people.filter((o) => shortName(o) === shortName(p)).length > 1 ? p.name : shortName(p)}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </nav>
-      <header className="px-5 pt-5 pb-5">
-        <h1 className="letreiro text-[2rem] break-words uppercase">
-          {mine ? "Você" : person.name} {balance > 0 ? "tem a receber" : balance < 0 ? "deve" : "tá quite"}
-        </h1>
-        {balance !== 0 && <Valor cents={Math.abs(balance)} fit={4} className="mt-3 text-secao" />}
-      </header>
-      {lines.length === 0 ? <p className="px-5 text-lg">Nenhum gasto ou transferência até agora.</p> : (
-        <ul className="mx-5 divide-y divide-linha border-y border-linha">
-          {lines.toReversed().map((line) => <Linha key={line.entry.id} line={line} who={names(people, me.id)} />)}
-        </ul>
+      {!person ? <Todos people={people} saldo={saldo} transfers={transfers} who={who} /> : (
+        <>
+          <header className="px-5 pt-5 pb-5">
+            <h1 className="letreiro text-[2rem] break-words uppercase">
+              {person.id === me.id ? "Você" : person.name} {balance > 0 ? "tem a receber" : balance < 0 ? "deve" : "tá quite"}
+            </h1>
+            {balance !== 0 && <Valor cents={balance} fit={4} signed className={`mt-3 ${balance < 0 ? "text-alerta" : "text-secao"}`} />}
+          </header>
+          {lines.length === 0 ? <p className="px-5 text-lg">Nenhum gasto ou pagamento até agora.</p> : (
+            <ul className="mx-5 divide-y divide-linha border-y border-linha">
+              {lines.toReversed().map((line) => <Linha key={line.entry.id} line={line} who={who} />)}
+            </ul>
+          )}
+        </>
       )}
     </Tela>
   );
