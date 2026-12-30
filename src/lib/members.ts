@@ -15,10 +15,11 @@ const visible = {
   id: members.id,
   name: members.name,
   nick: members.nick,
+  settlesWith: members.settlesWith,
   isAdmin: members.isAdmin,
   hasPassword: sql<boolean>`${members.passwordHash} is not null`,
 };
-export type Member = { id: string; name: string; nick: string | null; isAdmin: boolean; hasPassword: boolean };
+export type Member = { id: string; name: string; nick: string | null; settlesWith: string | null; isAdmin: boolean; hasPassword: boolean };
 
 const WRONG = "Nome ou senha não batem. Confere e tenta de novo.";
 

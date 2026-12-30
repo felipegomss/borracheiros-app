@@ -4,6 +4,7 @@ import { ChevronRightIcon, PlusIcon } from "lucide-react";
 import { Acertar, Desfazer } from "@/components/acerto";
 import { Atualizar } from "@/components/atualizar";
 import { ConviteAvisos } from "@/components/avisos";
+import { Soma } from "@/components/casal";
 import { list } from "@/components/conta-aberta";
 import { names } from "@/components/mudanca";
 import { Acoes, Certo, Seta, Tela } from "@/components/tela";
@@ -11,9 +12,10 @@ import { Valor } from "@/components/valor";
 import { getDb } from "@/db";
 import { getAudit, latestFirst, type Entry } from "@/lib/audit";
 import { requireMember } from "@/lib/auth";
+import { walletsOf } from "@/lib/casal";
 import { currentPix } from "@/lib/chaves";
 import { shortDate } from "@/lib/dates";
-import { listMembers } from "@/lib/members";
+import { listMembers, type Member } from "@/lib/members";
 import { getMoney } from "@/lib/money";
 import type { Pix } from "@/lib/pix";
 import { formatReais, type Transfer } from "@/lib/split";
@@ -22,17 +24,35 @@ export const metadata: Metadata = { title: "Contas" };
 
 type Who = (id: string) => string;
 
-type SaldoProps = { me: string; balance: number; transfers: Transfer[]; who: Who; /** Só as chaves que esta pessoa precisa. */ pix: Map<string, Pix> };
+type Together = (id: string) => Member[];
+
+type SaldoProps = {
+  /** Você, ou você e quem acerta junto. */
+  us: Member[];
+  balance: number;
+  saldo: Map<string, number>;
+  transfers: Transfer[];
+  who: Who;
+  together: Together;
+  pix: Map<string, Pix>;
+};
 
 /** O número que importa, com o sinal. Tocando, abre quem paga quem: quem deve vê os Pix que tem que fazer, e todos marcam o que já foi acertado. */
-function Saldo({ me, balance, transfers, who, pix }: SaldoProps) {
+function Saldo({ us, balance, saldo, transfers, who, together, pix }: SaldoProps) {
   const paying = balance < 0;
-  const others = transfers.map((t) => (paying ? t.to : t.from));
-  const people = others.length > 2 ? `${others.length} pessoas` : list(others.map(who));
+  const couple = us.length > 1;
+  const other = (t: Transfer) => together(paying ? t.to : t.from);
+  const others = transfers.flatMap(other);
+  const people = others.length > 2 ? `${others.length} pessoas` : list(others.map((p) => who(p.id)));
+  // A chave de quem recebe pelo casal; se faltar, a do par.
+  const keyOf = (side: Member[]) => {
+    const owner = side.find((p) => pix.has(p.id));
+    return owner && { key: pix.get(owner.id)!, owner: owner.name };
+  };
   return (
     <details className="group px-5 pt-5">
       <summary className="block">
-        <h1 className="letreiro text-[2rem]">{paying ? "VOCÊ DEVE" : "VOCÊ TEM A RECEBER"}</h1>
+        <h1 className="letreiro text-[2rem]">{couple ? (paying ? "VOCÊS DEVEM" : "VOCÊS TÊM A RECEBER") : paying ? "VOCÊ DEVE" : "VOCÊ TEM A RECEBER"}</h1>
         <Valor cents={balance} fit={5.5} signed className={`mt-3 ${paying ? "text-alerta" : "text-secao"}`} />
         <span className="mt-2 flex min-h-11 items-center justify-between gap-3 text-lg font-semibold">
           <span className="min-w-0 break-words">{paying ? "Pra" : "De"} {people}</span>
@@ -41,19 +61,33 @@ function Saldo({ me, balance, transfers, who, pix }: SaldoProps) {
         {paying && <span className="botao botao-secao mt-1 group-open:hidden">Pagar</span>}
       </summary>
       <ul className="divide-y divide-linha border-y border-linha">
-        {transfers.map((t) => <li key={`${t.from}${t.to}${t.cents}`}><Acertar transfer={t} name={who(paying ? t.to : t.from)} paying={paying} alone={transfers.length === 1} pix={paying ? pix.get(t.to) : undefined} /></li>)}
+        {transfers.map((t) => {
+          const side = other(t);
+          return (
+            <li key={`${t.from}${t.to}${t.cents}`}>
+              <Acertar transfer={t} name={list(side.map((p) => who(p.id)))} paying={paying} alone={transfers.length === 1} pix={paying ? keyOf(side) : undefined} couple={side.length > 1} />
+            </li>
+          );
+        })}
       </ul>
-      {!paying && !pix.has(me) && (
-        <p className="pt-3">Quem te paga ainda não vê sua chave Pix. <Link href="/perfil#pix" className="font-bold text-secao underline underline-offset-4">Colocar no Perfil</Link></p>
+      {!paying && !keyOf(us) && (
+        <p className="pt-3">{couple ? "Quem paga vocês ainda não vê uma chave Pix." : "Quem te paga ainda não vê sua chave Pix."} <Link href="/perfil#pix" className="font-bold text-secao underline underline-offset-4">Colocar no Perfil</Link></p>
       )}
-      <Link href={`/contas/extrato?de=${me}`} className="flex min-h-13 items-center justify-between font-semibold">
-        De onde vem esse saldo <ChevronRightIcon aria-hidden="true" className="size-5 text-secao" />
-      </Link>
+      {couple ? (
+        <>
+          <p className="pt-4 font-semibold">De onde vem esse saldo</p>
+          <Soma people={us} saldo={saldo} who={who} className="border-b border-linha" />
+        </>
+      ) : (
+        <Link href={`/contas/extrato?de=${us[0]!.id}`} className="flex min-h-13 items-center justify-between font-semibold">
+          De onde vem esse saldo <ChevronRightIcon aria-hidden="true" className="size-5 text-secao" />
+        </Link>
+      )}
     </details>
   );
 }
 
-function Registro({ entry: { id, current: v }, me, who }: { entry: Entry; me: string; who: Who }) {
+function Registro({ entry: { id, current: v }, me, us, who }: { entry: Entry; me: string; us: Member[]; who: Who }) {
   if (v.kind === "gasto") {
     const share = v.shares.find((s) => s.memberId === me)?.cents ?? 0;
     return (
@@ -67,7 +101,7 @@ function Registro({ entry: { id, current: v }, me, who }: { entry: Entry; me: st
       </Link>
     );
   }
-  const mine = v.from === me || v.to === me;
+  const mine = us.some((p) => p.id === v.from || p.id === v.to);
   const line = (
     <>
       <Certo className="text-secao" />
@@ -89,9 +123,12 @@ function Registro({ entry: { id, current: v }, me, who }: { entry: Entry; me: st
 export default async function MoneyPage() {
   const me = await requireMember();
   const db = await getDb();
-  const [{ expenses, saldo, transfers }, entries, people, pix] = await Promise.all([getMoney(db), getAudit(db), listMembers(db), currentPix(db)]);
+  const [{ expenses, saldo, juntos, transfers }, entries, people, pix] = await Promise.all([getMoney(db), getAudit(db), listMembers(db), currentPix(db)]);
   const who = names(people, me.id);
-  const balance = saldo.get(me.id) ?? 0;
+  const { of, together } = walletsOf(people);
+  const [mine, us] = [of(me.id), together(me.id)];
+  const couple = us.length > 1;
+  const balance = juntos.get(mine) ?? 0;
   const total = expenses.reduce((sum, e) => sum + e.cents, 0);
   const current = latestFirst(entries);
 
@@ -108,11 +145,12 @@ export default async function MoneyPage() {
       <Atualizar />
       <ConviteAvisos me={me.id} />
       {balance !== 0 ? (
-        <Saldo me={me.id} balance={balance} transfers={transfers.filter((t) => t.from === me.id || t.to === me.id)} who={who} pix={pix} />
+        <Saldo us={us} balance={balance} saldo={saldo} transfers={transfers.filter((t) => t.from === mine || t.to === mine)} who={who} together={together} pix={pix} />
       ) : (
         <header className="px-5 pt-5">
-          <h1 className="letreiro text-[2.875rem] text-secao">{expenses.length ? "VOCÊ TÁ QUITE" : "CONTAS"}</h1>
-          <p className="mt-2 text-lg">{expenses.length ? "Você não deve nada, e ninguém te deve." : "Lança o primeiro gasto e o app faz a divisão."}</p>
+          <h1 className="letreiro text-[2.875rem] text-secao">{!expenses.length ? "CONTAS" : couple ? "VOCÊS TÃO QUITES" : "VOCÊ TÁ QUITE"}</h1>
+          <p className="mt-2 text-lg">{!expenses.length ? "Lança o primeiro gasto e o app faz a divisão." : couple ? "Vocês não devem nada, e ninguém deve a vocês." : "Você não deve nada, e ninguém te deve."}</p>
+          {couple && expenses.length > 0 && <Soma people={us} saldo={saldo} who={who} className="mt-3 border-y border-linha" />}
         </header>
       )}
       {current.length > 0 && (
@@ -120,7 +158,7 @@ export default async function MoneyPage() {
           <h2 className="letreiro text-[1.75rem] text-secao">GASTOS</h2>
           <p className="mt-1.5 pb-3">{expenses.length ? `A viagem já custou ${formatReais(total)} pro grupo.` : "Nenhum gasto valendo agora."}</p>
           <ul className="divide-y divide-linha border-t border-linha">
-            {current.map((entry) => <li key={entry.id}><Registro entry={entry} me={me.id} who={who} /></li>)}
+            {current.map((entry) => <li key={entry.id}><Registro entry={entry} me={me.id} us={us} who={who} /></li>)}
           </ul>
         </section>
       )}

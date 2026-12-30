@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Db } from "@/db";
 import { expenses, expenseShares, noticeDevices, noticeKeys, payments, sessions } from "@/db/schema";
 import { getAudit, type Line, linesOf } from "./audit";
+import { walletsOf } from "./casal";
 import { listMembers, sessionHash } from "./members";
 import { formatReais } from "./split";
 
@@ -161,18 +162,20 @@ export const announceExpense = (db: Db, id: string, send: Send = push) =>
     await notify(db, notices, send);
   });
 
-/** "Já paguei": avisa quem recebe. Se foi quem recebe que marcou, não tem o que avisar. */
+/** "Já paguei": avisa quem recebe, os dois quando é um casal. Se foi quem recebe que marcou, não tem o que avisar. */
 export const announcePayment = (db: Db, id: string, send: Send = push) =>
   safely(async () => {
     const [[paid], people] = await Promise.all([db.select().from(payments).where(eq(payments.id, id)), listMembers(db)]);
-    if (!paid || paid.deletedAt || paid.createdBy === paid.toId) return;
+    const { of, together } = walletsOf(people);
+    if (!paid || paid.deletedAt || of(paid.createdBy) === of(paid.toId)) return;
     const from = people.find((p) => p.id === paid.fromId)?.name ?? "Alguém";
-    await notify(db, new Map([[paid.toId, {
-      title: `${from} marcou que te pagou ${formatReais(paid.cents)}`,
+    const receivers = together(paid.toId);
+    await notify(db, new Map(receivers.map(({ id: who }) => [who, {
+      title: `${from} marcou que ${receivers.length > 1 ? "pagou vocês" : "te pagou"} ${formatReais(paid.cents)}`,
       body: "Se não chegou, toca no pagamento em Contas pra desfazer.",
       url: "/contas",
       tag: tagOf(id),
-    }]]), send);
+    }])), send);
   });
 
 /** O que mudou pra uma pessoa: primeiro o que ela pagou, depois a parte dela. */
@@ -199,18 +202,26 @@ export const announceChange = (db: Db, id: string, send: Send = push) =>
     const line = (lines: Line[], who: string) => lines.find((l) => l.memberId === who) ?? { memberId: who, paid: 0, owes: 0 };
 
     const notices = new Map<string, Notice>();
+    const tag = tagOf(entity);
+    if (before.kind === "transferencia") {
+      // Num casal o pagamento vale pros dois, e desfazer também.
+      const { together } = walletsOf(people);
+      for (const [id, received] of [[before.from, false], [before.to, true]] as const) {
+        const side = together(id);
+        const both = side.length > 1;
+        const what = !received ? `o pagamento que ${both ? "vocês fizeram" : "você fez"}`
+          : side.some((p) => p.id === change.by) ? "o pagamento que vocês receberam" : `que ${both ? "pagou vocês" : "te pagou"}`;
+        for (const { id: who } of side) {
+          if (who === change.by) continue;
+          notices.set(who, { title: `Pagamento de ${formatReais(before.cents)} desfeito`, body: `${by} desmarcou ${what}.`, url: "/contas/historico", tag });
+        }
+      }
+      return notify(db, notices, send);
+    }
     for (const who of new Set([...was, ...is].map((l) => l.memberId))) {
       const [old, now] = [line(was, who), line(is, who)];
       if (who === change.by || old.paid - old.owes === now.paid - now.owes) continue;
-      const tag = tagOf(entity);
-      if (before.kind === "transferencia") {
-        notices.set(who, {
-          title: `Pagamento de ${formatReais(before.cents)} desfeito`,
-          body: who === before.to ? `${by} desmarcou que te pagou.` : `${by} desmarcou o pagamento que você fez.`,
-          url: "/contas/historico",
-          tag,
-        });
-      } else if (after?.kind === "gasto") {
+      if (after?.kind === "gasto") {
         notices.set(who, {
           title: `Gasto mudou: ${after.description}, ${formatReais(after.cents)}`,
           body: `${by} mudou. ${difference(old, now)}`,

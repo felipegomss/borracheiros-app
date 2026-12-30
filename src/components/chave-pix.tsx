@@ -51,7 +51,7 @@ export function MudarPix({ id, title, trigger, triggerClass, current, has, mine 
 }
 
 /** A chave de quem recebe, pra levar pro app do banco. */
-export function CopiarPix({ pix, name }: { pix: Pix; name: string }) {
+export function CopiarPix({ pix, name, tell = false }: { pix: Pix; name: string; /** Diz de quem é: num casal, o banco mostra só um nome. */ tell?: boolean }) {
   const [state, setState] = useState<"" | "copiou" | "falhou">("");
   const text = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -74,7 +74,7 @@ export function CopiarPix({ pix, name }: { pix: Pix; name: string }) {
     <div className="rounded-md border border-borda bg-white p-3">
       <div className="flex flex-wrap items-center gap-3">
         <span className="min-w-0 flex-1 basis-40">
-          <span className="block text-[0.9375rem] text-tinta-suave">Pix, {PIX_KINDS[pix.kind].toLowerCase().replace("cpf", "CPF")}</span>
+          <span className="block text-[0.9375rem] text-tinta-suave">Pix{tell && ` de ${name}`}, {PIX_KINDS[pix.kind].toLowerCase().replace("cpf", "CPF")}</span>
           <span ref={text} className="block text-lg leading-tight font-semibold wrap-anywhere select-all">{state === "falhou" ? pix.key : readablePix(pix)}</span>
         </span>
         <button type="button" onClick={copy} aria-label={`Copiar a chave Pix de ${name}`} className="botao min-h-12 shrink-0 bg-etiqueta max-[350px]:w-full">

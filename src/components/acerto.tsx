@@ -15,11 +15,14 @@ type Props = {
   paying: boolean;
   /** É a única: nome e valor já estão no saldo logo acima. */
   alone: boolean;
-  pix?: Pix;
+  /** A chave e de quem ela é. */
+  pix?: { key: Pix; owner: string };
+  /** Do outro lado tem um casal. */
+  couple?: boolean;
 };
 
 /** Uma transferência que falta. Pede um segundo toque: marcar pago sem querer bagunça a conta dos outros. */
-export function Acertar({ transfer, name, paying, alone, pix }: Props) {
+export function Acertar({ transfer, name, paying, alone, pix, couple = false }: Props) {
   const [sure, setSure] = useState(false);
   const [state, action, pending] = useActionState(markPaid, null);
   const value = formatReais(transfer.cents);
@@ -35,7 +38,7 @@ export function Acertar({ transfer, name, paying, alone, pix }: Props) {
           <span className="shrink-0 font-bold tabular-nums">{value}</span>
         </p>
       )}
-      {paying && (pix ? <CopiarPix pix={pix} name={name} /> : <p>{name} ainda não tem chave Pix no app. Combina direto e depois marca aqui.</p>)}
+      {paying && (pix ? <CopiarPix pix={pix.key} name={pix.owner} tell={couple} /> : <p>{name} ainda não {couple ? "têm" : "tem"} chave Pix no app. Combina direto e depois marca aqui.</p>)}
       <div className="flex items-center justify-between gap-3">
         {!wide && (
           <span className="min-h-12 min-w-0">

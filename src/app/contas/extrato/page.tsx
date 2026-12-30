@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRightIcon } from "lucide-react";
 import { Atualizar } from "@/components/atualizar";
+import { Soma } from "@/components/casal";
 import { names } from "@/components/mudanca";
 import { list } from "@/components/conta-aberta";
 import { Acoes, Tela } from "@/components/tela";
@@ -9,8 +10,9 @@ import { Valor } from "@/components/valor";
 import { getDb } from "@/db";
 import { getAudit, statement, type StatementLine } from "@/lib/audit";
 import { requireMember } from "@/lib/auth";
+import { walletsOf } from "@/lib/casal";
 import { shortDate } from "@/lib/dates";
-import { listMembers } from "@/lib/members";
+import { listMembers, type Member } from "@/lib/members";
 import { getMoney } from "@/lib/money";
 import { formatReais, signedReais, type Transfer } from "@/lib/split";
 
@@ -34,9 +36,15 @@ function Linha({ line: { entry, paid, owes, balance }, who }: { line: StatementL
   return <li>{v.kind === "gasto" ? <Link href={`/contas/gastos/${entry.id}`} className="block py-3">{body}</Link> : <div className="py-3">{body}</div>}</li>;
 }
 
-/** Todo mundo de uma vez: o saldo de cada um e quem paga quem. Cada transferência aparece uma vez só, em quem paga. */
-function Todos({ people, saldo, transfers, who }: { people: { id: string }[]; saldo: Map<string, number>; transfers: Transfer[]; who: (id: string) => string }) {
-  const rows = people.map((p) => ({ id: p.id, balance: saldo.get(p.id) ?? 0, pays: transfers.filter((t) => t.from === p.id) })).sort((a, b) => b.balance - a.balance);
+type TodosProps = { people: Member[]; saldo: Map<string, number>; juntos: Map<string, number>; transfers: Transfer[]; who: (id: string) => string };
+
+/** Todo mundo de uma vez: o saldo de cada um e quem paga quem. Cada transferência aparece uma vez só, em quem paga. Um casal vem junto, com a conta dos dois embaixo. */
+function Todos({ people, saldo, juntos, transfers, who }: TodosProps) {
+  const { of, together } = walletsOf(people);
+  const both = (id: string) => list(together(id).map((p) => who(p.id)));
+  const rows = people.filter((p) => of(p.id) === p.id)
+    .map((p) => ({ id: p.id, side: together(p.id), balance: juntos.get(p.id) ?? 0, pays: transfers.filter((t) => t.from === p.id) }))
+    .sort((a, b) => b.balance - a.balance);
   return (
     <>
       <header className="px-5 pt-5 pb-3">
@@ -44,20 +52,37 @@ function Todos({ people, saldo, transfers, who }: { people: { id: string }[]; sa
         <p className="mt-1.5">Toca num nome pra ver a conta de cada um.</p>
       </header>
       <ul className="mx-5 divide-y divide-linha border-y border-linha">
-        {rows.map(({ id, balance, pays }) => (
-          <li key={id}>
-            <Link href={`/contas/extrato?de=${id}`} className="flex min-h-17 items-center gap-3 py-2">
+        {rows.map(({ id, side, balance, pays }) => {
+          const couple = side.length > 1;
+          const line = (
+            <>
               <span className="min-w-0 flex-1">
-                <span className="block text-lg leading-tight font-semibold break-words first-letter:uppercase">{who(id)}</span>
+                <span className="block text-lg leading-tight font-semibold break-words first-letter:uppercase">{both(id)}</span>
                 <span className="block text-[0.9375rem] text-tinta-suave">
-                  {pays.length ? `paga ${list(pays.map((t) => (pays.length > 1 ? `${formatReais(t.cents)} pra ${who(t.to)}` : `pra ${who(t.to)}`)))}` : balance > 0 ? "tem a receber" : "tá quite"}
+                  {couple && "Acertam juntos: "}
+                  {pays.length ? `${couple ? "pagam" : "paga"} ${list(pays.map((t) => (pays.length > 1 ? `${formatReais(t.cents)} pra ${both(t.to)}` : `pra ${both(t.to)}`)))}`
+                    : balance > 0 ? (couple ? "têm a receber" : "tem a receber") : couple ? "tão quites" : "tá quite"}
                 </span>
               </span>
               <span className={`shrink-0 text-lg font-bold tabular-nums ${balance < 0 ? "text-alerta" : balance > 0 ? "text-secao" : ""}`}>{signedReais(balance)}</span>
-              <ChevronRightIcon aria-hidden="true" className="size-5 shrink-0 text-secao" />
-            </Link>
-          </li>
-        ))}
+            </>
+          );
+          return (
+            <li key={id}>
+              {couple ? (
+                <>
+                  <div className="flex min-h-17 items-center gap-3 py-2 pr-8">{line}</div>
+                  <Soma people={side} saldo={saldo} who={who} className="mb-3 border-l-4 border-linha pl-4" />
+                </>
+              ) : (
+                <Link href={`/contas/extrato?de=${id}`} className="flex min-h-17 items-center gap-3 py-2">
+                  {line}
+                  <ChevronRightIcon aria-hidden="true" className="size-5 shrink-0 text-secao" />
+                </Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </>
   );
@@ -66,10 +91,11 @@ function Todos({ people, saldo, transfers, who }: { people: { id: string }[]; sa
 export default async function BalancesPage({ searchParams }: { searchParams: Promise<{ de?: string | string[] }> }) {
   const me = await requireMember();
   const db = await getDb();
-  const [{ saldo, transfers }, entries, people, { de }] = await Promise.all([getMoney(db), getAudit(db), listMembers(db), searchParams]);
+  const [{ saldo, juntos, transfers }, entries, people, { de }] = await Promise.all([getMoney(db), getAudit(db), listMembers(db), searchParams]);
   const who = names(people, me.id);
   const person = people.find((p) => p.id === de);
   const lines = person ? statement(entries, person.id) : [];
+  const side = person ? walletsOf(people).together(person.id) : [];
   const balance = lines.at(-1)?.balance ?? 0;
 
   return (
@@ -83,13 +109,20 @@ export default async function BalancesPage({ searchParams }: { searchParams: Pro
       }
     >
       <Atualizar />
-      {!person ? <Todos people={people} saldo={saldo} transfers={transfers} who={who} /> : (
+      {!person ? <Todos people={people} saldo={saldo} juntos={juntos} transfers={transfers} who={who} /> : (
         <>
           <header className="px-5 pt-5 pb-5">
             <h1 className="letreiro text-[2rem] break-words uppercase">
-              {person.id === me.id ? "Você" : person.name} {balance > 0 ? "tem a receber" : balance < 0 ? "deve" : "tá quite"}
+              {side.length > 1 ? (person.id === me.id ? "Sua conta" : `Conta de ${person.name}`)
+                : <>{person.id === me.id ? "Você" : person.name} {balance > 0 ? "tem a receber" : balance < 0 ? "deve" : "tá quite"}</>}
             </h1>
-            {balance !== 0 && <Valor cents={balance} fit={4} signed className={`mt-3 ${balance < 0 ? "text-alerta" : "text-secao"}`} />}
+            {(balance !== 0 || side.length > 1) && <Valor cents={balance} fit={4} signed className={`mt-3 ${balance < 0 ? "text-alerta" : "text-secao"}`} />}
+            {side.length > 1 && (
+              <>
+                <p className="pt-4">{list(side.map((p) => who(p.id))).replace(/^./, (c) => c.toUpperCase())} acertam juntos. O que vale é a soma:</p>
+                <Soma people={side} saldo={saldo} who={who} className="mt-2 border-y border-linha" />
+              </>
+            )}
           </header>
           {lines.length === 0 ? <p className="px-5 text-lg">Nenhum gasto ou pagamento até agora.</p> : (
             <ul className="mx-5 divide-y divide-linha border-y border-linha">
