@@ -58,6 +58,7 @@ if (process.env.VERCEL_ENV === "preview") {
   try {
     await main.begin("read only", async (tx) => {
       const show = (what, rows) => rows.forEach((row) => console.log(`[consulta] ${what} ${JSON.stringify(row)}`));
+      show("compra", await tx`select left(id::text, 8) id, created_at, closed_at from purchases order by created_at desc limit 3`);
       show("pessoa", await tx`select left(id::text, 8) id, id::text inteiro, coalesce(nick, split_part(name, ' ', 1)) nick from members order by id`);
       show("gasto", await tx`select e.id::text id, left(e.paid_by::text, 8) pagou, left(e.created_by::text, 8) lancou, e.description, e.cents, e.split, e.turn, e.day::text, e.created_at, e.deleted_at, (select json_object_agg(left(s.member_id::text, 8), s.cents) from expense_shares s where s.expense_id = e.id) partes from expenses e order by e.created_at`);
       show("pagamento", await tx`select id::text id, left(from_id::text, 8) de, left(to_id::text, 8) pra, cents, left(created_by::text, 8) marcou, created_at, deleted_at from payments order by created_at`);
