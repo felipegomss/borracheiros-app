@@ -58,10 +58,10 @@ if (process.env.VERCEL_ENV === "preview") {
   try {
     await main.begin("read only", async (tx) => {
       const show = (what, rows) => rows.forEach((row) => console.log(`[consulta] ${what} ${JSON.stringify(row)}`));
-      show("compra", await tx`select left(p.id::text, 8) id, p.day::text, p.created_at, p.closed_at, m.is_admin fechou_admin from purchases p left join members m on m.id = p.closed_by order by p.created_at desc limit 4`);
-      show("marcas", await tx`select left(i.purchase_id::text, 8) compra, dense_rank() over (order by i.member_id) pessoa, m.is_admin admin, i.status, i.item_id is null fora, count(*)::int n, min(i.created_at) primeira, max(i.created_at) ultima from purchase_items i join members m on m.id = i.member_id group by i.purchase_id, i.member_id, m.is_admin, i.status, i.item_id is null order by ultima desc limit 20`);
-      show("mercado", await tx`select left(purchase_id::text, 8) compra, m.is_admin admin, joined_at, left_at from purchase_people pp join members m on m.id = pp.member_id order by joined_at desc limit 14`);
-      show("gasto", await tx`select count(*)::int n, max(created_at) ultimo from expenses`);
+      show("pessoa", await tx`select left(id::text, 8) id, id::text inteiro, coalesce(nick, split_part(name, ' ', 1)) nick from members order by id`);
+      show("gasto", await tx`select e.id::text id, left(e.paid_by::text, 8) pagou, left(e.created_by::text, 8) lancou, e.description, e.cents, e.split, e.turn, e.day::text, e.created_at, e.deleted_at, (select json_object_agg(left(s.member_id::text, 8), s.cents) from expense_shares s where s.expense_id = e.id) partes from expenses e order by e.created_at`);
+      show("pagamento", await tx`select id::text id, left(from_id::text, 8) de, left(to_id::text, 8) pra, cents, left(created_by::text, 8) marcou, created_at, deleted_at from payments order by created_at`);
+      show("mudanca", await tx`select seq, entity_id::text entity, action, left(member_id::text, 8) quem, created_at, before from money_changes order by seq`);
       show("agora", await tx`select now()`);
     });
   } finally {
