@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useState } from "react";
+import Link from "next/link";
 import { markPaid, undoPaid, type MoneyState } from "@/app/contas/actions";
 import { formatReais, type Transfer } from "@/lib/split";
 import type { Pix } from "@/lib/pix";
@@ -27,6 +28,11 @@ export function Acertar({ transfer, name, paying, alone, pix, couple = false }: 
   const [state, action, pending] = useActionState(markPaid, null);
   const value = formatReais(transfer.cents);
   const wide = paying || alone;
+  const why = (
+    <Link href={`/contas/porque?de=${transfer.from}&pra=${transfer.to}`} aria-label={`Por que esse valor? ${name}, ${value}`} className="inline-flex min-h-11 items-center font-bold text-secao underline underline-offset-4">
+      Por que esse valor?
+    </Link>
+  );
   return (
     <form action={action} className={`space-y-2.5 ${paying ? "py-4" : "py-3"}`}>
       <input type="hidden" name="from" value={transfer.from} />
@@ -44,6 +50,7 @@ export function Acertar({ transfer, name, paying, alone, pix, couple = false }: 
           <span className="min-h-12 min-w-0">
             <span className="block text-lg leading-tight font-semibold break-words">{name}</span>
             <span className="block text-lg tabular-nums">{value}</span>
+            {why}
           </span>
         )}
         {!sure && (
@@ -58,6 +65,7 @@ export function Acertar({ transfer, name, paying, alone, pix, couple = false }: 
           <button disabled={pending} className="botao botao-secao flex-1">{pending ? "Marcando…" : `${paying ? "Paguei" : "Recebi"} ${value}`}</button>
         </div>
       )}
+      {wide && why}
       <Erro state={state} />
     </form>
   );

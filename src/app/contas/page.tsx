@@ -76,9 +76,10 @@ function Saldo({ us, balance, saldo, transfers, who, together, pix }: SaldoProps
       {couple ? (
         <>
           <p className="pt-4 font-semibold">De onde vem esse saldo</p>
+          <p className="text-[0.9375rem] text-tinta-suave">Cada parte sozinha não é dívida. O que vale é a soma.</p>
           <Soma people={us} saldo={saldo} who={who} className="border-b border-linha" />
         </>
-      ) : (
+      ) : !paying && (
         <Link href={`/contas/extrato?de=${us[0]!.id}`} className="flex min-h-13 items-center justify-between font-semibold">
           De onde vem esse saldo <ChevronRightIcon aria-hidden="true" className="size-5 text-secao" />
         </Link>

@@ -38,21 +38,41 @@ function Linha({ line: { entry, paid, owes, balance }, who }: { line: StatementL
 
 type TodosProps = { people: Member[]; saldo: Map<string, number>; juntos: Map<string, number>; transfers: Transfer[]; who: (id: string) => string };
 
-/** Todo mundo de uma vez: o saldo de cada um e quem paga quem. Cada transferência aparece uma vez só, em quem paga. Um casal vem junto, com a conta dos dois embaixo. */
+/** Todo mundo de uma vez: os Pix que faltam, cada um com a explicação, e o saldo de cada pessoa. Um casal vem junto, com a conta dos dois embaixo. */
 function Todos({ people, saldo, juntos, transfers, who }: TodosProps) {
   const { of, together } = walletsOf(people);
   const both = (id: string) => list(together(id).map((p) => who(p.id)));
   const rows = people.filter((p) => of(p.id) === p.id)
-    .map((p) => ({ id: p.id, side: together(p.id), balance: juntos.get(p.id) ?? 0, pays: transfers.filter((t) => t.from === p.id) }))
+    .map((p) => ({ id: p.id, side: together(p.id), balance: juntos.get(p.id) ?? 0}))
     .sort((a, b) => b.balance - a.balance);
   return (
     <>
       <header className="px-5 pt-5 pb-3">
         <h1 className="letreiro text-[2.875rem] text-secao">SALDOS</h1>
-        <p className="mt-1.5">Toca num nome pra ver a conta de cada um.</p>
       </header>
+      {transfers.length > 0 && (
+        <section className="px-5 pb-7">
+          <h2 className="font-bold">Pix que faltam</h2>
+          <p className="pb-3">Toca num deles pra ver por que é esse valor.</p>
+          <ul className="divide-y divide-linha border-y border-linha">
+            {transfers.map((t) => (
+              <li key={`${t.from}${t.to}`}>
+                <Link href={`/contas/porque?de=${t.from}&pra=${t.to}`} className="flex min-h-15 items-center gap-3 py-2">
+                  <span className="min-w-0 flex-1 leading-snug break-words first-letter:uppercase"><b className="font-semibold">{both(t.from)}</b> {together(t.from).length > 1 ? "pagam" : "paga"} <b className="font-semibold">{both(t.to)}</b></span>
+                  <span className="shrink-0 text-lg font-bold tabular-nums">{formatReais(t.cents)}</span>
+                  <ChevronRightIcon aria-hidden="true" className="size-5 shrink-0 text-secao" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <div className="px-5">
+        <h2 className="font-bold">Saldo de cada um</h2>
+        <p className="pb-3">Toca num nome pra ver a conta.</p>
+      </div>
       <ul className="mx-5 divide-y divide-linha border-y border-linha">
-        {rows.map(({ id, side, balance, pays }) => {
+        {rows.map(({ id, side, balance }) => {
           const couple = side.length > 1;
           const line = (
             <>
@@ -60,8 +80,7 @@ function Todos({ people, saldo, juntos, transfers, who }: TodosProps) {
                 <span className="block text-lg leading-tight font-semibold break-words first-letter:uppercase">{both(id)}</span>
                 <span className="block text-[0.9375rem] text-tinta-suave">
                   {couple && "Acertam juntos: "}
-                  {pays.length ? `${couple ? "pagam" : "paga"} ${list(pays.map((t) => (pays.length > 1 ? `${formatReais(t.cents)} pra ${both(t.to)}` : `pra ${both(t.to)}`)))}`
-                    : balance > 0 ? (couple ? "têm a receber" : "tem a receber") : couple ? "tão quites" : "tá quite"}
+                  {balance < 0 ? (couple ? "devem" : "deve") : balance > 0 ? (couple ? "têm a receber" : "tem a receber") : couple ? "tão quites" : "tá quite"}
                 </span>
               </span>
               <span className={`shrink-0 text-lg font-bold tabular-nums ${balance < 0 ? "text-alerta" : balance > 0 ? "text-secao" : ""}`}>{signedReais(balance)}</span>
