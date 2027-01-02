@@ -1,7 +1,7 @@
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "@/db";
 import { expenses, expenseShares, members, moneyChanges, payments } from "@/db/schema";
-import { joinBalances, walletsOf } from "./casal";
+import { dueBalances, joinBalances, walletsOf } from "./casal";
 import type { Day } from "./dates";
 import type { Result } from "./members";
 import { assertExpense, balances, type Cents, settle, type Share, SplitError, splitEqually, type Transfer } from "./split";
@@ -53,21 +53,23 @@ const activePayments = (db: Db | Tx) =>
 
 const wallets = async (db: Db | Tx) => walletsOf(await db.select({ id: members.id, settlesWith: members.settlesWith }).from(members));
 
-/** `saldo` é de cada pessoa. `juntos` soma os casais, e é dele que saem as transferências. */
+/** `saldo` é de cada pessoa. `juntos` soma os casais. `devido` diz quem do casal recebe, e é dele que saem as transferências. */
 async function transfersNow(db: Db | Tx) {
   const [spent, paid, { of }] = [await activeExpenses(db), await activePayments(db), await wallets(db)];
   const saldo = balances(spent, paid.map((p) => ({ from: p.fromId, to: p.toId, cents: p.cents })));
   const juntos = joinBalances(saldo, of);
-  return { spent, paid, saldo, juntos, transfers: settle(juntos), of };
+  const devido = dueBalances(saldo, of);
+  return { spent, paid, saldo, juntos, devido, transfers: settle(devido), of };
 }
 
 export async function getMoney(db: Db) {
-  const { spent, paid, saldo, juntos, transfers } = await transfersNow(db);
+  const { spent, paid, saldo, juntos, devido, transfers } = await transfersNow(db);
   return {
     expenses: spent,
     payments: paid.map((p) => ({ id: p.id, from: p.fromId, to: p.toId, cents: p.cents, createdAt: p.createdAt })),
     saldo,
     juntos,
+    devido,
     transfers,
   };
 }
@@ -139,14 +141,15 @@ export async function removeExpense(db: Db, memberId: string, id: string): Promi
 /**
  * O "já paguei". Só grava se a transferência ainda for exatamente a que o acerto
  * pede agora: tocar duas vezes, ou com a tela velha, não registra pagamento a mais.
- * Num casal, qualquer um dos dois marca e vale pros dois; fica gravado quem marcou.
+ * Num casal, qualquer um dos dois marca e vale pros dois; fica gravado quem marcou, e
+ * quem recebeu é sempre o dono do Pix, mesmo que o outro tenha marcado.
  */
 export async function payTransfer(db: Db, memberId: string, transfer: Transfer): Promise<Result<string>> {
   return db.transaction(async (tx) => {
     await lock(tx);
     const { transfers, of } = await transfersNow(tx);
     const mine = of(memberId);
-    if (mine !== transfer.from && mine !== transfer.to) {
+    if (mine !== of(transfer.from) && mine !== of(transfer.to)) {
       return { ok: false as const, error: "Só quem paga ou quem recebe pode marcar." };
     }
     const due = transfers.some((t) => t.from === transfer.from && t.to === transfer.to && t.cents === transfer.cents);
@@ -154,8 +157,8 @@ export async function payTransfer(db: Db, memberId: string, transfer: Transfer):
     const [row] = await tx
       .insert(payments)
       .values({
-        fromId: mine === transfer.from ? memberId : transfer.from,
-        toId: mine === transfer.to ? memberId : transfer.to,
+        fromId: mine === of(transfer.from) ? memberId : transfer.from,
+        toId: transfer.to,
         cents: transfer.cents,
         createdBy: memberId,
         createdAt: now,

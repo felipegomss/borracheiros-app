@@ -162,16 +162,15 @@ export const announceExpense = (db: Db, id: string, send: Send = push) =>
     await notify(db, notices, send);
   });
 
-/** "Já paguei": avisa quem recebe, os dois quando é um casal. Se foi quem recebe que marcou, não tem o que avisar. */
+/** "Já paguei": avisa quem recebe e, num casal, também o par. Se foi um dos dois que marcou, não tem o que avisar. */
 export const announcePayment = (db: Db, id: string, send: Send = push) =>
   safely(async () => {
     const [[paid], people] = await Promise.all([db.select().from(payments).where(eq(payments.id, id)), listMembers(db)]);
     const { of, together } = walletsOf(people);
     if (!paid || paid.deletedAt || of(paid.createdBy) === of(paid.toId)) return;
-    const from = people.find((p) => p.id === paid.fromId)?.name ?? "Alguém";
-    const receivers = together(paid.toId);
-    await notify(db, new Map(receivers.map(({ id: who }) => [who, {
-      title: `${from} marcou que ${receivers.length > 1 ? "pagou vocês" : "te pagou"} ${formatReais(paid.cents)}`,
+    const name = (who: string) => people.find((p) => p.id === who)?.name ?? "alguém";
+    await notify(db, new Map(together(paid.toId).map(({ id: who }) => [who, {
+      title: `${name(paid.fromId)} marcou que ${who === paid.toId ? "te pagou" : `pagou ${name(paid.toId)}`} ${formatReais(paid.cents)}`,
       body: "Se não chegou, toca no pagamento em Contas pra desfazer.",
       url: "/contas",
       tag: tagOf(id),
@@ -208,11 +207,12 @@ export const announceChange = (db: Db, id: string, send: Send = push) =>
       const { together } = walletsOf(people);
       for (const [id, received] of [[before.from, false], [before.to, true]] as const) {
         const side = together(id);
-        const both = side.length > 1;
-        const what = !received ? `o pagamento que ${both ? "vocês fizeram" : "você fez"}`
-          : side.some((p) => p.id === change.by) ? "o pagamento que vocês receberam" : `que ${both ? "pagou vocês" : "te pagou"}`;
-        for (const { id: who } of side) {
+        const ours = side.some((p) => p.id === change.by);
+        for (const { id: who, name } of side) {
           if (who === change.by) continue;
+          const owner = people.find((p) => p.id === id)?.name ?? name;
+          const what = !received ? `o pagamento que ${side.length > 1 ? "vocês fizeram" : "você fez"}`
+            : ours ? `o pagamento que ${who === id ? "você" : owner} recebeu` : `que ${who === id ? "te pagou" : `pagou ${owner}`}`;
           notices.set(who, { title: `Pagamento de ${formatReais(before.cents)} desfeito`, body: `${by} desmarcou ${what}.`, url: "/contas/historico", tag });
         }
       }

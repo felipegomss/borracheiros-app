@@ -11,7 +11,7 @@ export const members = pgTable(
     name: text("name").notNull(),
     /** Como o grupo chama, numa palavra só. Aparece onde o nome inteiro não faz falta; nas contas vai o nome. */
     nick: text("nick"),
-    /** Quem recebe os Pix do casal, igual nos dois. Vazio = acerta sozinho. Só junta na hora do acerto (lib/casal.ts). */
+    /** Quem representa o casal, igual nos dois. Vazio = acerta sozinho. Só junta na hora do acerto, e recebe quem pagou (lib/casal.ts). */
     settlesWith: uuid("settles_with").references((): AnyPgColumn => members.id),
     /** Pode zerar a senha dos outros. */
     isAdmin: boolean("is_admin").notNull().default(false),

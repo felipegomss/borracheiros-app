@@ -55,7 +55,7 @@ type Search = Promise<{ de?: string | string[]; pra?: string | string[] }>;
 export default async function WhyPage({ searchParams }: { searchParams: Search }) {
   const me = await requireMember();
   const db = await getDb();
-  const [{ transfers }, entries, people, { de, pra }] = await Promise.all([getMoney(db), getAudit(db), listMembers(db), searchParams]);
+  const [{ transfers, saldo, devido }, entries, people, { de, pra }] = await Promise.all([getMoney(db), getAudit(db), listMembers(db), searchParams]);
   const who = names(people, me.id);
   const { together } = walletsOf(people);
   const transfer = transfers.find((t) => t.from === de && t.to === pra);
@@ -84,8 +84,12 @@ export default async function WhyPage({ searchParams }: { searchParams: Search }
     return { ids, many, name, alone: mine && !many };
   };
   const label = (id: string) => side(id).name;
-  const [payer, payee] = [side(transfer.from), side(transfer.to)];
-  const [conta, dele] = [accountOf(entries, payer.ids), accountOf(entries, payee.ids)];
+  const payer = side(transfer.from);
+  // O Pix é de uma pessoa só. Se ela acerta junto com alguém que ainda deve, essa falta desconta do que ela recebe.
+  const payee = who(transfer.to);
+  const [conta, dele] = [accountOf(entries, payer.ids), accountOf(entries, [transfer.to])];
+  const due = devido.get(transfer.to) ?? 0;
+  const partners = together(transfer.to).filter((p) => p.id !== transfer.to);
   const owed = -conta.balance;
   const going = transfers.filter((t) => t.from === transfer.from);
   const coming = transfers.filter((t) => t.to === transfer.to);
@@ -100,7 +104,7 @@ export default async function WhyPage({ searchParams }: { searchParams: Search }
       <header className="px-5 pt-5">
         <h1 className="letreiro text-[2rem]">POR QUE ESSE VALOR?</h1>
         <Valor cents={transfer.cents} fit={4} className="mt-3 text-secao" />
-        <p className="mt-3 text-lg font-semibold break-words first-letter:uppercase">{payer.name} {verb(payer.many, "paga", "pagam")} {payee.name}.</p>
+        <p className="mt-3 text-lg font-semibold break-words first-letter:uppercase">{payer.name} {verb(payer.many, "paga", "pagam")} {payee}.</p>
         {payer.many && <p className="mt-1">A conta é dos dois juntos. Não é cobrança no nome de um só.</p>}
       </header>
 
@@ -155,24 +159,30 @@ export default async function WhyPage({ searchParams }: { searchParams: Search }
             <p className="mt-4">Esse valor sai em {going.length} Pix:</p>
             <Lista>
               {going.map((t) => (
-                <Linha key={t.to} title={`Pra ${label(t.to)}`} detail={t === transfer ? "É este" : undefined} strong={t === transfer} value={formatReais(t.cents)} href={t === transfer ? undefined : `/contas/porque?de=${t.from}&pra=${t.to}`} />
+                <Linha key={t.to} title={`Pra ${who(t.to)}`} detail={t === transfer ? "É este" : undefined} strong={t === transfer} value={formatReais(t.cents)} href={t === transfer ? undefined : `/contas/porque?de=${t.from}&pra=${t.to}`} />
               ))}
             </Lista>
           </>
         )}
       </Passo>
 
-      <Passo n={++n} title={`Por que pra ${payee.name}`}>
+      <Passo n={++n} title={`Por que pra ${payee}`}>
         <p className="mt-2 first-letter:uppercase">
-          {payee.name} já {verb(payee.many, "botou", "botaram")} mais dinheiro do que a própria parte e {verb(payee.many, "tem", "têm")} a receber:
+          {payee} já botou mais dinheiro do que a própria parte e tem a receber:
         </p>
         <Lista>
           <Linha title="Gastos já pagos" value={formatReais(dele.totals.paid)} />
           <Linha title="Parte nos gastos" value={minus(dele.totals.parts)} />
           {dele.totals.sent > 0 && <Linha title="Pix já mandados" value={`+ ${formatReais(dele.totals.sent)}`} />}
           {dele.totals.received > 0 && <Linha title="Pix já recebidos" value={minus(dele.totals.received)} />}
-          <Linha strong title="Tem a receber" value={formatReais(dele.balance)} />
+          {due !== dele.balance && partners.map((p) => (
+            <Linha key={p.id} href={`/contas/extrato?de=${p.id}`} title={`Falta da parte de ${who(p.id)}`} detail="Os dois acertam juntos, então desconta aqui" value={minus(-(saldo.get(p.id) ?? 0))} />
+          ))}
+          <Linha strong title="Tem a receber" value={formatReais(due)} />
         </Lista>
+        {partners.length > 0 && (
+          <p className="mt-3 text-[0.9375rem] text-tinta-suave first-letter:uppercase">{list([payee, ...partners.map((p) => who(p.id))])} acertam juntos, e cada Pix vai pra quem dos dois pagou.</p>
+        )}
         {coming.length > 1 && (
           <>
             <p className="mt-4">Esse valor chega em {coming.length} Pix:</p>

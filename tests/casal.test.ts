@@ -2,10 +2,10 @@ import { inArray } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "@/db";
 import { createLocalDb } from "@/db/local";
-import { members } from "@/db/schema";
+import { members, payments as paymentsTable } from "@/db/schema";
 import { getAudit, linesOf } from "@/lib/audit";
 import { announceChange, announcePayment, type Send, turnOn } from "@/lib/avisos";
-import { joinBalances, walletsOf } from "@/lib/casal";
+import { dueBalances, joinBalances, walletsOf } from "@/lib/casal";
 import { createPassword, listMembers } from "@/lib/members";
 import { type ExpenseInput, getMoney, payTransfer, saveExpense, undoPayment } from "@/lib/money";
 import { join } from "./helpers";
@@ -20,8 +20,8 @@ beforeEach(async () => {
   [a, b, c, d] = [ana!, beto!, caio!, dora!];
 });
 
-/** Ana e Beto acertam juntos, e Beto recebe os Pix. */
-const marry = (receiver = b) => db.update(members).set({ settlesWith: receiver }).where(inArray(members.id, [a, b]));
+/** Ana e Beto acertam juntos, e Beto representa os dois quando devem. */
+const marry = (head = b) => db.update(members).set({ settlesWith: head }).where(inArray(members.id, [a, b]));
 
 async function spend(cents: number, paidBy: string, among: string[]) {
   const input: ExpenseInput = { description: "Mercado", cents, paidBy, day: "2026-12-30", turn: 0, split: "equal", memberIds: among };
@@ -51,15 +51,62 @@ describe("acerto em casal", () => {
     expect(transfers).toEqual([{ from: d, to: b, cents: 13000 }, { from: c, to: b, cents: 1000 }]);
   });
 
-  it("tanto faz qual dos dois pagou, e gasto só entre eles some na soma", async () => {
+  it("se só um dos dois pagou, todo Pix vai pra quem pagou", async () => {
     await marry();
     await spend(40000, a, [a, b, c, d]);
-    const byAna = (await getMoney(db)).transfers;
-    await spend(10000, b, [a]);
-    expect((await getMoney(db)).transfers).toEqual(byAna);
-    expect(byAna.every((t) => t.to === b && t.cents === 10000)).toBe(true);
-    await spend(40000, b, [a, b, c, d]);
-    expect((await getMoney(db)).transfers.every((t) => t.to === b && t.cents === 20000)).toBe(true);
+    const due = (to: string) => [c, d].sort().map((from) => ({ from, to, cents: 10000 }));
+    expect((await getMoney(db)).transfers).toEqual(due(a));
+    // Gasto só entre os dois não muda o que o casal recebe.
+    await spend(5000, b, [a]);
+    expect((await getMoney(db)).transfers).toEqual(due(a));
+    await marry(a);
+    expect((await getMoney(db)).transfers).toEqual(due(a));
+  });
+
+  it("se os dois pagaram, cada um recebe o seu, no menor número de Pix", async () => {
+    await marry();
+    await spend(20000, a, [c, d]);
+    await spend(10000, b, [d]);
+    await spend(10000, d, [c]);
+    const { transfers, juntos } = await getMoney(db);
+    expect(juntos.get(b)).toBe(30000);
+    expect(transfers).toEqual(expect.arrayContaining([{ from: c, to: a, cents: 20000 }, { from: d, to: b, cents: 10000 }]));
+    expect(transfers).toHaveLength(2);
+  });
+
+  it("um devedor só paga os dois quando os dois têm a receber", async () => {
+    await marry();
+    await spend(3001, a, [c]);
+    await spend(2000, b, [c]);
+    const { transfers } = await getMoney(db);
+    expect(transfers).toEqual([{ from: c, to: a, cents: 3001 }, { from: c, to: b, cents: 2000 }]);
+    await pay(c, c, a, 3001);
+    expect((await getMoney(db)).transfers).toEqual([{ from: c, to: b, cents: 2000 }]);
+  });
+
+  it("o que um ainda deve desconta do que o outro recebe", async () => {
+    await marry();
+    await spend(3000, c, [b]);
+    await spend(10000, a, [c, d]);
+    const { saldo, devido, transfers } = await getMoney(db);
+    expect([saldo.get(a), saldo.get(b), devido.get(a), devido.has(b)]).toEqual([10000, -3000, 7000, false]);
+    expect(transfers.every((t) => t.to === a)).toBe(true);
+    expect(transfers.reduce((s, t) => s + t.cents, 0)).toBe(7000);
+  });
+
+  it("devendo, seguem como um só, seja quem for que deve", async () => {
+    await marry();
+    await spend(1000, a, [c]);
+    await spend(9000, c, [b]);
+    expect((await getMoney(db)).transfers).toEqual([{ from: b, to: c, cents: 8000 }]);
+  });
+
+  it("pagamento feito ao outro antes da mudança continua valendo", async () => {
+    await spend(40000, a, [a, b, c, d]);
+    // Como era antes: o Pix de Caio foi pra Beto, mesmo que Ana tenha pago.
+    await db.insert(paymentsTable).values({ fromId: c, toId: b, cents: 10000, createdBy: c });
+    await marry();
+    expect((await getMoney(db)).transfers).toEqual([{ from: d, to: a, cents: 10000 }]);
   });
 
   it("pagamento marcado antes de juntar continua valendo", async () => {
@@ -98,19 +145,20 @@ describe("acerto em casal", () => {
     await spend(40000, b, [a, b, c, d]);
     await marry();
     expect((await payTransfer(db, d, { from: c, to: b, cents: 10000 })).ok).toBe(false);
+    // Ana marca, mas o Pix caiu na conta de Beto.
     await pay(a, c, b, 10000);
     await pay(d, d, b, 10000);
     const { payments, transfers } = await getMoney(db);
-    expect(payments.map((p) => p.to).sort()).toEqual([a, b].sort());
+    expect(payments.map((p) => p.to)).toEqual([b, b]);
     expect(transfers).toEqual([]);
   });
 
-  it("trocar quem recebe não muda valor nenhum", async () => {
-    await spend(40000, b, [a, b, c, d]);
+  it("trocar quem representa não muda valor nenhum", async () => {
+    await spend(40000, c, [a, b, c, d]);
     await marry();
     const { transfers } = await getMoney(db);
     await marry(a);
-    expect((await getMoney(db)).transfers).toEqual(transfers.map((t) => ({ ...t, to: a })));
+    expect((await getMoney(db)).transfers).toEqual(expect.arrayContaining(transfers.map((t) => ({ ...t, from: t.from === b ? a : t.from }))));
   });
 
   it("sem casal nada muda", async () => {
@@ -119,7 +167,7 @@ describe("acerto em casal", () => {
     expect(juntos).toEqual(saldo);
   });
 
-  it("quem recebe os Pix vem primeiro", async () => {
+  it("quem representa vem primeiro", async () => {
     await marry();
     const { together } = walletsOf(await listMembers(db));
     expect(together(a).map((p) => p.id)).toEqual([b, a]);
@@ -135,14 +183,21 @@ describe("acerto em casal", () => {
     for (let i = 0; i < 60; i++) {
       const among = all.filter(() => draw(3) > 0);
       if (among.length) await spend(1 + draw(90000), all[draw(4)]!, among);
-      const { saldo, juntos, transfers } = await getMoney(db);
+      const { saldo, juntos, devido, transfers } = await getMoney(db);
       if (transfers.length && draw(2)) {
         const t = transfers[draw(transfers.length)]!;
         await pay(t.from === b && draw(2) ? a : t.from, t.from, t.to, t.cents);
       }
+      expect(devido).toEqual(dueBalances(saldo, of));
+      expect(sum(devido)).toBe(0);
+      const ours = juntos.get(b) ?? 0;
+      const [due, sent] = [(k: "from" | "to") => transfers.filter((t) => of(t[k]) === b), (x: typeof transfers) => x.reduce((s, t) => s + t.cents, 0)];
+      expect([sent(due("to")), sent(due("from"))]).toEqual([Math.max(ours, 0), Math.max(-ours, 0)]);
+      // Só recebe quem tem saldo a favor, e nunca mais do que ele.
+      for (const t of due("to")) expect(sent(transfers.filter((x) => x.to === t.to))).toBeLessThanOrEqual(saldo.get(t.to)!);
       expect([sum(saldo), sum(juntos)]).toEqual([0, 0]);
       expect(juntos).toEqual(joinBalances(saldo, of));
-      expect(transfers.some((t) => t.from === a || t.to === a || t.from === t.to)).toBe(false);
+      expect(transfers.some((t) => t.from === a || of(t.from) === of(t.to))).toBe(false);
       // Refeito do registro, pessoa por pessoa, como na planilha.
       const byHand = new Map<string, number>();
       for (const e of (await getAudit(db)).filter((x) => x.status === "vale")) for (const l of linesOf(e.current)) byHand.set(of(l.memberId), (byHand.get(of(l.memberId)) ?? 0) + l.paid - l.owes);
@@ -171,7 +226,7 @@ describe("avisos do casal", () => {
     await marry();
     const id = await pay(c, c, b, 10000);
     await announcePayment(db, id, send);
-    expect(sent.sort()).toEqual(["Ana", "Beto"].map((n) => `${n}: Caio marcou que pagou vocês R$ 100,00 / Se não chegou, toca no pagamento em Contas pra desfazer.`));
+    expect(sent.sort()).toEqual([["Ana", "pagou Beto"], ["Beto", "te pagou"]].map(([n, what]) => `${n}: Caio marcou que ${what} R$ 100,00 / Se não chegou, toca no pagamento em Contas pra desfazer.`));
   });
 
   it("se um dos dois marcou que recebeu, ninguém é avisado", async () => {
@@ -194,12 +249,12 @@ describe("avisos do casal", () => {
     const undone = await undoPayment(db, a, await pay(c, c, b, 10000));
     await announceChange(db, undone.ok ? undone.value! : "", send);
     expect(sent.sort()).toEqual([
-      "Beto: Pagamento de R$ 100,00 desfeito / Ana desmarcou o pagamento que vocês receberam.",
+      "Beto: Pagamento de R$ 100,00 desfeito / Ana desmarcou o pagamento que você recebeu.",
       "Caio: Pagamento de R$ 100,00 desfeito / Ana desmarcou o pagamento que você fez.",
     ]);
     sent = [];
     const again = await undoPayment(db, c, await pay(c, c, b, 10000));
     await announceChange(db, again.ok ? again.value! : "", send);
-    expect(sent.sort()).toEqual(["Ana", "Beto"].map((n) => `${n}: Pagamento de R$ 100,00 desfeito / Caio desmarcou que pagou vocês.`));
+    expect(sent.sort()).toEqual([["Ana", "pagou Beto"], ["Beto", "te pagou"]].map(([n, what]) => `${n}: Pagamento de R$ 100,00 desfeito / Caio desmarcou que ${what}.`));
   });
 });

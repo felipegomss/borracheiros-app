@@ -18,12 +18,14 @@ type Props = {
   alone: boolean;
   /** A chave e de quem ela é. */
   pix?: { key: Pix; owner: string };
-  /** Do outro lado tem um casal. */
-  couple?: boolean;
+  /** Quem recebe acerta junto com alguém: diz de quem é a chave. */
+  tell?: boolean;
+  /** Num casal que recebe, pra qual dos dois vai este Pix. */
+  receiver?: string;
 };
 
 /** Uma transferência que falta. Pede um segundo toque: marcar pago sem querer bagunça a conta dos outros. */
-export function Acertar({ transfer, name, paying, alone, pix, couple = false }: Props) {
+export function Acertar({ transfer, name, paying, alone, pix, tell, receiver }: Props) {
   const [sure, setSure] = useState(false);
   const [state, action, pending] = useActionState(markPaid, null);
   const value = formatReais(transfer.cents);
@@ -44,12 +46,14 @@ export function Acertar({ transfer, name, paying, alone, pix, couple = false }: 
           <span className="shrink-0 font-bold tabular-nums">{value}</span>
         </p>
       )}
-      {paying && (pix ? <CopiarPix pix={pix.key} name={pix.owner} tell={couple} /> : <p>{name} ainda não {couple ? "têm" : "tem"} chave Pix no app. Combina direto e depois marca aqui.</p>)}
+      {paying && (pix ? <CopiarPix pix={pix.key} name={pix.owner} tell={tell} /> : <p>{name} ainda não tem chave Pix no app. Combina direto e depois marca aqui.</p>)}
+      {alone && receiver && <p>Vai pra {receiver}.</p>}
       <div className="flex items-center justify-between gap-3">
         {!wide && (
           <span className="min-h-12 min-w-0">
             <span className="block text-lg leading-tight font-semibold break-words">{name}</span>
             <span className="block text-lg tabular-nums">{value}</span>
+            {receiver && <span className="block text-[0.9375rem] text-tinta-suave">Vai pra {receiver}</span>}
             {why}
           </span>
         )}

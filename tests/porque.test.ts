@@ -60,13 +60,17 @@ describe("por que esse valor", () => {
         const money = await getMoney(db);
         const entries = await getAudit(db);
         for (const t of money.transfers) {
-          const [payer, payee] = [t.from, t.to].map((id) => accountOf(entries, together(id).map((p) => p.id)));
-          expect(payer!.balance).toBe(money.juntos.get(t.from));
-          expect(payee!.balance).toBe(money.juntos.get(t.to));
+          const payer = accountOf(entries, together(t.from).map((p) => p.id));
+          const payee = accountOf(entries, [t.to]);
+          // A falta do par, quando existe, desconta do que esta pessoa recebe.
+          const missing = together(t.to).reduce((s, p) => s + Math.min(0, money.saldo.get(p.id) ?? 0), 0);
+          expect(payer.balance).toBe(money.juntos.get(t.from));
+          expect(payee.balance).toBe(money.saldo.get(t.to));
+          expect(payee.balance + missing).toBe(money.devido.get(t.to));
           const of = (key: "from" | "to") => money.transfers.filter((x) => x[key] === t[key]).reduce((s, x) => s + x.cents, 0);
-          expect(of("from")).toBe(-payer!.balance);
-          expect(of("to")).toBe(payee!.balance);
-          for (const p of payer!.parts) expect(p.each.reduce((s, x) => s + x.cents, 0)).toBe(p.cents);
+          expect(of("from")).toBe(-payer.balance);
+          expect(of("to")).toBe(money.devido.get(t.to));
+          for (const p of payer.parts) expect(p.each.reduce((s, x) => s + x.cents, 0)).toBe(p.cents);
           seen++;
         }
         const t = money.transfers[0];

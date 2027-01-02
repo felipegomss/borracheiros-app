@@ -23,7 +23,7 @@ export default async function ProfilePage() {
   const db = await getDb();
   const [key, keys, changes, people] = await Promise.all([publicKey(db), currentPix(db), pixChanges(db), listMembers(db)]);
   const pix = keys.get(me.id);
-  const receiver = walletsOf(people).together(me.id)[0]!;
+  const partner = walletsOf(people).together(me.id).find((p) => p.id !== me.id);
   const last = changes.find((c) => c.memberId === me.id);
   return (
     <Tela section="hoje" tab={false}>
@@ -46,7 +46,7 @@ export default async function ProfilePage() {
                   <span className="block text-lg leading-tight font-semibold">Minha chave Pix</span>
                   <span className="mt-0.5 block wrap-anywhere">{pix ? readablePix(pix) : "Coloca aqui pra quem for te pagar só copiar."}</span>
                   {last && last.by !== me.id && <span className="mt-0.5 block text-[0.9375rem] text-tinta-suave first-letter:uppercase">{names(people, me.id)(last.by)} mudou em {shortDate(today(last.at))}, {clock(last.at)}</span>}
-                  {receiver.id !== me.id && keys.has(receiver.id) && <span className="mt-0.5 block text-[0.9375rem] text-tinta-suave">Vocês acertam juntos, e os Pix vão pra chave de {receiver.name}.</span>}
+                  {partner && <span className="mt-0.5 block text-[0.9375rem] text-tinta-suave">Você acerta junto com {partner.name}. Cada Pix vai pra chave de quem dos dois pagou.</span>}
                 </span>
                 <span className="shrink-0 font-bold text-secao">{pix ? "Mudar" : "Colocar"}</span>
               </>

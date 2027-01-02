@@ -58,7 +58,7 @@ function Todos({ people, saldo, juntos, transfers, who }: TodosProps) {
             {transfers.map((t) => (
               <li key={`${t.from}${t.to}`}>
                 <Link href={`/contas/porque?de=${t.from}&pra=${t.to}`} className="flex min-h-15 items-center gap-3 py-2">
-                  <span className="min-w-0 flex-1 leading-snug break-words first-letter:uppercase"><b className="font-semibold">{both(t.from)}</b> {together(t.from).length > 1 ? "pagam" : "paga"} <b className="font-semibold">{both(t.to)}</b></span>
+                  <span className="min-w-0 flex-1 leading-snug break-words first-letter:uppercase"><b className="font-semibold">{both(t.from)}</b> {together(t.from).length > 1 ? "pagam" : "paga"} <b className="font-semibold">{who(t.to)}</b></span>
                   <span className="shrink-0 text-lg font-bold tabular-nums">{formatReais(t.cents)}</span>
                   <ChevronRightIcon aria-hidden="true" className="size-5 shrink-0 text-secao" />
                 </Link>

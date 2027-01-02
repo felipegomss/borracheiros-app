@@ -27,6 +27,7 @@ type Who = (id: string) => string;
 type Together = (id: string) => Member[];
 
 type SaldoProps = {
+  me: string;
   /** Você, ou você e quem acerta junto. */
   us: Member[];
   balance: number;
@@ -38,17 +39,15 @@ type SaldoProps = {
 };
 
 /** O número que importa, com o sinal. Tocando, abre quem paga quem: quem deve vê os Pix que tem que fazer, e todos marcam o que já foi acertado. */
-function Saldo({ us, balance, saldo, transfers, who, together, pix }: SaldoProps) {
+function Saldo({ me, us, balance, saldo, transfers, who, together, pix }: SaldoProps) {
   const paying = balance < 0;
   const couple = us.length > 1;
-  const other = (t: Transfer) => together(paying ? t.to : t.from);
-  const others = transfers.flatMap(other);
+  // Quem deve vê só o dono do Pix, mesmo que ele acerte junto com alguém.
+  const other = (t: Transfer) => together(paying ? t.to : t.from).filter((p) => !paying || p.id === t.to);
+  const others = [...new Map(transfers.flatMap(other).map((p) => [p.id, p])).values()];
   const people = others.length > 2 ? `${others.length} pessoas` : list(others.map((p) => who(p.id)));
-  // A chave de quem recebe pelo casal; se faltar, a do par.
-  const keyOf = (side: Member[]) => {
-    const owner = side.find((p) => pix.has(p.id));
-    return owner && { key: pix.get(owner.id)!, owner: owner.name };
-  };
+  const keyOf = ({ id, name }: Member) => (pix.has(id) ? { key: pix.get(id)!, owner: name } : undefined);
+  const noKey = paying ? [] : us.filter((p) => !pix.has(p.id) && transfers.some((t) => t.to === p.id));
   return (
     <details className="group px-5 pt-5">
       <summary className="block">
@@ -65,14 +64,17 @@ function Saldo({ us, balance, saldo, transfers, who, together, pix }: SaldoProps
           const side = other(t);
           return (
             <li key={`${t.from}${t.to}${t.cents}`}>
-              <Acertar transfer={t} name={list(side.map((p) => who(p.id)))} paying={paying} alone={transfers.length === 1} pix={paying ? keyOf(side) : undefined} couple={side.length > 1} />
+              <Acertar transfer={t} name={list(side.map((p) => who(p.id)))} paying={paying} alone={transfers.length === 1} pix={paying ? keyOf(side[0]!) : undefined} tell={together(t.to).length > 1} receiver={!paying && couple ? who(t.to) : undefined} />
             </li>
           );
         })}
       </ul>
-      {!paying && !keyOf(us) && (
-        <p className="pt-3">{couple ? "Quem paga vocês ainda não vê uma chave Pix." : "Quem te paga ainda não vê sua chave Pix."} <Link href="/perfil#pix" className="font-bold text-secao underline underline-offset-4">Colocar no Perfil</Link></p>
-      )}
+      {noKey.map((p) => (
+        <p key={p.id} className="pt-3">
+          {p.id === me ? <>Quem te paga ainda não vê sua chave Pix. <Link href="/perfil#pix" className="font-bold text-secao underline underline-offset-4">Colocar no Perfil</Link></>
+            : `Quem paga ${p.name} ainda não vê a chave Pix. ${p.name} pode colocar no Perfil.`}
+        </p>
+      ))}
       {couple ? (
         <>
           <p className="pt-4 font-semibold">De onde vem esse saldo</p>
@@ -146,7 +148,7 @@ export default async function MoneyPage() {
       <Atualizar />
       <ConviteAvisos me={me.id} />
       {balance !== 0 ? (
-        <Saldo us={us} balance={balance} saldo={saldo} transfers={transfers.filter((t) => t.from === mine || t.to === mine)} who={who} together={together} pix={pix} />
+        <Saldo me={me.id} us={us} balance={balance} saldo={saldo} transfers={transfers.filter((t) => of(t.from) === mine || of(t.to) === mine)} who={who} together={together} pix={pix} />
       ) : (
         <header className="px-5 pt-5">
           <h1 className="letreiro text-[2.875rem] text-secao">{!expenses.length ? "CONTAS" : couple ? "VOCÊS TÃO QUITES" : "VOCÊ TÁ QUITE"}</h1>
